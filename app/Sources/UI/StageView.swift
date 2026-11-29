@@ -134,7 +134,7 @@ struct InsertHolder: View {
                 Text("Insert the film strip holder").font(.l)
                 Text("Open the front door only to the 35 mm position. Fully open is for APS, and then the scanner ignores the holder.")
                     .foregroundStyle(Theme.textDim).multilineTextAlignment(.center).frame(maxWidth: 420)
-                Text("The app previews the whole strip as soon as the holder is in.").foregroundStyle(Theme.textDim)
+                Text("Then choose the frames to preview: all six are selected.").foregroundStyle(Theme.textDim)
             }
             Spacer()
         }
@@ -179,7 +179,7 @@ struct Toolbar: View {
         let f = model.selected
         HStack(spacing: 8) {
             if model.previewRunning, let a = model.activeFrame {
-                ProgressPill(text: "Previewing frame \(a.number) of 6", progress: a.progress) {
+                ProgressPill(text: "Preview · frame \(a.name) · \(model.previewDone + 1) of \(model.previewTotal)", progress: a.progress) {
                     Button("Stop") { model.stopPreview() }.chip(height: 28, small: true)
                 }
             } else if model.queueRunning, let a = model.activeFrame {

@@ -5,7 +5,7 @@ import SwiftUI
 /// menu shortcut without ⌘ would also fire while typing a roll name.
 enum KeyCommand: Equatable {
     case previous(extend: Bool), next(extend: Bool)
-    case toggleQueue, startQueue, rotate, beforeAfter, eject, cancel
+    case toggleQueue, startQueue, preview, rotate, beforeAfter, eject, cancel
 
     /// What a key press means, or nil to let it through.
     static func from(_ e: NSEvent) -> KeyCommand? {
@@ -22,6 +22,7 @@ enum KeyCommand: Equatable {
         guard mods.isEmpty else { return nil }
         switch e.charactersIgnoringModifiers?.lowercased() {
         case "q": return .toggleQueue
+        case "p": return .preview
         case "r": return .rotate
         case "b": return .beforeAfter
         case "e": return .eject
@@ -48,6 +49,9 @@ extension AppModel {
         case .startQueue:
             guard !queue.isEmpty, !queueRunning, !previewRunning else { return false }
             startQueue()
+        case .preview:
+            guard !selectedToPreview.isEmpty, !queueRunning, !previewRunning else { return false }
+            previewSelected()
         case .rotate:
             guard selected.display != nil else { return false }
             rotateSelected()

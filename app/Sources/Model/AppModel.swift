@@ -242,7 +242,9 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(1.5))
         }
         holderIn = true
-        await previewAll()
+        // Nothing is scanned yet: every frame is selected, so a full strip is one press of Preview.
+        selection = Set(frames.indices)
+        selectedIndex = 0
     }
 
     func eject() {
@@ -261,11 +263,27 @@ final class AppModel {
 
     // MARK: - Preview
 
-    func previewAll() async {
+    /// Selected frames that have no preview yet.
+    var selectedToPreview: [Frame] { selectedFrames.filter { $0.phase == .empty } }
+
+    /// Frames in the preview that runs now, for the "2/4" count.
+    private(set) var previewTotal = 0
+    private(set) var previewDone = 0
+
+    /// Previews the selected frames that have no preview yet.
+    func previewSelected() {
+        let list = selectedToPreview
+        guard !list.isEmpty, !previewRunning, !queueRunning else { return }
+        Task { await previewFrames(list) }
+    }
+
+    func previewFrames(_ list: [Frame]) async {
         guard let scanner, !previewRunning else { return }
         previewRunning = true
+        previewTotal = list.count
+        previewDone = 0
         defer { previewRunning = false; activeFrame = nil }
-        for f in frames where f.phase == .empty {
+        for f in list where f.phase == .empty {
             f.phase = .previewing
             f.progress = 0
             activeFrame = f
@@ -276,6 +294,7 @@ final class AppModel {
                 f.preview = result.image
                 f.lastExposure = result.exposure
                 f.phase = .previewed
+                previewDone += 1
                 await prepare(f, from: result.image)
                 if f.histogram.map(isBlank) ?? false { f.skipped = true }
             } catch ScannerError.cancelled {

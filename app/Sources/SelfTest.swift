@@ -35,9 +35,26 @@ enum SelfTest {
 
         try? await Task.sleep(for: .milliseconds(500))
         shot("0-connect")
+        await wait { model.holderIn }
+        try? await Task.sleep(for: .milliseconds(500))
+        check("no auto preview", model.previewedCount == 0 && !model.previewRunning && model.selection.count == 6,
+              "previewed \(model.previewedCount), running \(model.previewRunning), selected \(model.selection.count)")
+        shot("1-holder-in")
+        // A strip of four: preview 01–04 only.
+        model.select(0); model.select(3, modifiers: .shift)
+        model.perform(.preview)
         await wait { model.previewRunning }
-        try? await Task.sleep(for: .seconds(2.5))
+        try? await Task.sleep(for: .seconds(1))
         shot("2-previewing")
+        await wait { !model.previewRunning }
+        check("preview 4", model.frames.map { $0.phase == .empty } == [false, false, false, false, true, true],
+              model.frames.map { "\($0.name)=\($0.phase)" }.joined(separator: " "))
+        model.select(0)
+        let started = model.perform(.preview)
+        try? await Task.sleep(for: .milliseconds(300))
+        check("preview nothing new", !started && !model.previewRunning)
+        model.select(4); model.select(5, modifiers: .shift)
+        model.perform(.preview)
         await wait { !model.previewRunning && model.previewedCount == 6 }
         model.select(2)
         model.select(4, modifiers: .shift)
@@ -142,7 +159,9 @@ enum SelfTest {
             let before = model.rollScans.count
             let first = model.frames[0], original = first.full
             model.eject()
-            await wait { model.stripNumber == 2 && model.previewedCount == 6 && !model.previewRunning }
+            await wait { model.stripNumber == 2 && model.holderIn }
+            model.perform(.preview)
+            await wait { model.previewedCount == 6 && !model.previewRunning }
             shot("7-strip-2")
             let reread = await first.loadFull()
             log("strip 1 frame 01 read back from its raw file: in memory \(first.full == nil ? "dropped" : "kept"), pixels " +

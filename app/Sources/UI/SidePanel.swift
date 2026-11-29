@@ -130,8 +130,8 @@ struct ScanPanel: View {
         PanelLayout {
             HeadCard(title: model.rollName, subtitle: subtitle, status: status,
                      busy: model.previewRunning || model.queueRunning,
-                     count: model.previewRunning ? "\(model.previewedCount)" : "\(model.queue.count)",
-                     countSup: model.previewRunning ? "/6" : "queued")
+                     count: model.previewRunning ? "\(model.previewDone)" : "\(model.queue.count)",
+                     countSup: model.previewRunning ? "/\(model.previewTotal)" : "queued")
 
             if model.previewRunning || !model.frames.contains(where: { $0.phase.filledDots >= 2 }) {
                 NextCard()
@@ -150,6 +150,18 @@ struct ScanPanel: View {
             if !model.queue.isEmpty || model.queueRunning { QueueCard() }
         } actions: {
             VStack(spacing: 8) {
+                let toPreview = model.selectedToPreview
+                if !toPreview.isEmpty, !model.previewRunning {
+                    let first = model.previewedCount == 0
+                    let busy = model.queueRunning
+                    Button(toPreview.count == 1 ? "Preview frame \(toPreview[0].name)" : "Preview \(toPreview.count) frames") {
+                        model.previewSelected()
+                    }
+                    .chip(first ? .primary : .normal, wide: true, height: 48)
+                    .help("P")
+                    .disabled(busy)
+                    .opacity(busy ? 0.4 : 1)
+                }
                 let toAdd = model.selectedToQueue, inQueue = model.selectedInQueue
                 if !toAdd.isEmpty {
                     Button(toAdd.count == 1 ? "Add frame \(toAdd[0].name) to queue" : "Add \(toAdd.count) frames to queue") {
@@ -195,7 +207,7 @@ struct NextCard: View {
     var body: some View {
         GlassCard(spacing: 16) {
             CardKey(text: "Next")
-            Text("Check each frame, then add it to the scan queue. You can start building the queue before the preview is done.")
+            Text("Select the frames on the strip and preview them (P). Check each frame, then add it to the scan queue. You can start building the queue before the preview is done.")
                 .fixedSize(horizontal: false, vertical: true)
             Divider().overlay(Theme.line)
             VStack(alignment: .leading, spacing: 10) {
