@@ -252,6 +252,22 @@ struct SettingsCard: View {
                 Seg(options: [(true, "Auto"), (false, "Manual")], selection: $model.shownSettings.autoExposure, small: true)
                     .frame(width: 176)
             }
+            if s.autoExposure {
+                HStack {
+                    if let e = model.rollExposure {
+                        Dim(text: "Roll: R \(e.r) · G \(e.g) · B \(e.b)")
+                    } else {
+                        Dim(text: "Measured on the first preview")
+                    }
+                    Spacer()
+                    let busy = model.previewRunning || model.queueRunning
+                    Button("Measure again") { model.measureExposureAgain() }
+                        .chip(small: true)
+                        .help("Measures on the selected frame and previews the strip again")
+                        .disabled(busy || model.rollExposure == nil)
+                        .opacity(busy || model.rollExposure == nil ? 0.4 : 1)
+                }
+            }
             if !s.autoExposure {
                 VStack(spacing: 8) {
                     exposureBar("Red", \.r)

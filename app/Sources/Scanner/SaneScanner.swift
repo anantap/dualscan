@@ -108,7 +108,7 @@ final class SaneScanner: ScannerDevice, @unchecked Sendable {
         setNumber("frame", Double(r.frame))
         setBool("multi-sample", r.preview ? false : s.multiSample)
         setBool("autofocus", r.preview ? false : s.autofocus)
-        if r.preview || s.autoExposure {
+        if s.autoExposure {   // the app locks previews to the roll exposure once it's measured
             setBool("ae", true)
         } else {
             setBool("ae", false)

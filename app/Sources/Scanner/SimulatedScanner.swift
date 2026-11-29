@@ -47,7 +47,10 @@ final class SimulatedScanner: ScannerDevice, @unchecked Sendable {
         let image = await Task.detached(priority: .userInitiated) {
             Self.render(frame: r.frame, dpi: dpi, film: film)
         }.value
-        return ScanResult(image: image, exposure: RGBExposure(r: 412, g: 980, b: 1240), focus: r.preview ? 0 : 34)
+        // Auto exposure on the blank frame 06 (clear film) comes out much shorter.
+        let exposure = !r.settings.autoExposure ? r.settings.exposure
+            : r.frame == 6 ? RGBExposure(r: 150, g: 150, b: 150) : RGBExposure(r: 412, g: 980, b: 1240)
+        return ScanResult(image: image, exposure: exposure, focus: r.preview ? 0 : 34)
     }
 
     // MARK: Fake film

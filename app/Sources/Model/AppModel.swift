@@ -42,6 +42,9 @@ final class AppModel {
     }
     /// Off in the self-test, so it never touches the real counter.
     @ObservationIgnored var persistNames = true
+    /// Measured once for the roll, on the first preview with something on it; every later
+    /// preview and scan uses it, so all frames and the film base compare. Kept across strips.
+    var rollExposure: RGBExposure?
     var film: FilmType = .color { didSet { (scanner as? SimulatedScanner)?.film = film; rerenderAll() } }
     var extraWarmupMinutes: Int {
         didSet { UserDefaults.standard.set(extraWarmupMinutes, forKey: "extraWarmup") }
@@ -278,36 +281,88 @@ final class AppModel {
     }
 
     func previewFrames(_ list: [Frame]) async {
-        guard let scanner, !previewRunning else { return }
+        guard scanner != nil, !previewRunning else { return }
         previewRunning = true
         previewTotal = list.count
         previewDone = 0
         defer { previewRunning = false; activeFrame = nil }
-        for f in list where f.phase == .empty {
+        guard await previewPass(list) else { return }
+        // Frames previewed before the roll exposure was known (a blank first frame)
+        // are previewed again at it, so every frame and the film base compare.
+        if rollExposure != nil {
+            let again = frames.filter { ($0.phase == .previewed || $0.phase == .queued) && !$0.atRollExposure }
+            if !again.isEmpty {
+                previewTotal += again.count
+                guard await previewPass(again) else { return }
+            }
+        }
+        estimateFilmBase()
+    }
+
+    /// Previews frames that aren't scanned; false when stopped or failed.
+    private func previewPass(_ list: [Frame]) async -> Bool {
+        guard let scanner else { return false }
+        for f in list where f.phase == .empty || f.phase == .previewed || f.phase == .queued {
+            let before = f.phase
+            let settings = requestSettings(for: f, preview: true)
             f.phase = .previewing
             f.progress = 0
             activeFrame = f
             do {
-                let result = try await scanner.scan(ScanRequest(frame: f.position, settings: rollSettings, preview: true)) { p in
+                let result = try await scanner.scan(ScanRequest(frame: f.position, settings: settings, preview: true)) { p in
                     Task { @MainActor in f.progress = p }
                 }
                 f.preview = result.image
                 f.lastExposure = result.exposure
-                f.phase = .previewed
+                f.phase = before == .queued ? .queued : .previewed
                 previewDone += 1
                 await prepare(f, from: result.image)
-                if f.histogram.map(isBlank) ?? false { f.skipped = true }
+                let blank = f.histogram.map(isBlank) ?? false
+                if blank { f.skipped = true }
+                if !settings.autoExposure {
+                    f.atRollExposure = true
+                } else if !blank, rollExposure == nil, let e = result.exposure {
+                    // The first frame with something on it sets the exposure for the roll.
+                    rollExposure = e
+                    f.atRollExposure = true
+                } else {
+                    f.atRollExposure = false
+                }
             } catch ScannerError.cancelled {
-                f.phase = .empty
-                return
+                f.phase = before
+                return false
             } catch {
-                f.phase = .empty
+                f.phase = before
                 f.error = error.localizedDescription
                 message = error.localizedDescription
-                return
+                return false
             }
         }
-        estimateFilmBase()
+        return true
+    }
+
+    /// Measures the roll exposure again on the selected frame (or the next one
+    /// with something on it) and previews the strip's other frames at it.
+    func measureExposureAgain() {
+        guard !previewRunning, !queueRunning else { return }
+        let canPreview: (Frame) -> Bool = { $0.phase == .empty || $0.phase == .previewed || $0.phase == .queued }
+        let first = canPreview(selected) ? [selected] : []
+        let others = frames.filter { $0 !== selected && ($0.phase == .previewed || $0.phase == .queued) }
+        guard !(first + others).isEmpty else { return }
+        rollExposure = nil
+        for f in first + others { f.atRollExposure = false }
+        Task { await previewFrames(first + others) }
+    }
+
+    /// What the scanner gets for a frame: with auto exposure, the roll's exposure
+    /// once it is measured (the first preview measures it).
+    func requestSettings(for f: Frame, preview: Bool) -> ScanSettings {
+        var s = preview ? rollSettings : settings(for: f)
+        if s.autoExposure, let e = rollExposure {
+            s.autoExposure = false
+            s.exposure = e
+        }
+        return s
     }
 
     /// Unexposed film: almost no spread in density.
@@ -375,7 +430,7 @@ final class AppModel {
             assignName(f)
             if let t = lastScanEnded { SelfTest.log(String(format: "scanner idle between frames: %.0f ms", Date().timeIntervalSince(t) * 1000)) }
             do {
-                let result = try await scanner.scan(ScanRequest(frame: f.position, settings: settings(for: f), preview: false)) { p in
+                let result = try await scanner.scan(ScanRequest(frame: f.position, settings: requestSettings(for: f, preview: false), preview: false)) { p in
                     Task { @MainActor in f.progress = p }
                 }
                 lastScanEnded = Date()

@@ -56,6 +56,8 @@ enum SelfTest {
         model.select(4); model.select(5, modifiers: .shift)
         model.perform(.preview)
         await wait { !model.previewRunning && model.previewedCount == 6 }
+        check("roll exposure", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240), "\(String(describing: model.rollExposure))")
+        check("all at roll exposure", model.frames.allSatisfy(\.atRollExposure), model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
         model.select(2)
         model.select(4, modifiers: .shift)
         log("shift-select 03…05 → can add: " + model.selectedToQueue.map(\.name).joined(separator: ","))
@@ -162,6 +164,13 @@ enum SelfTest {
             await wait { model.stripNumber == 2 && model.holderIn }
             model.perform(.preview)
             await wait { model.previewedCount == 6 && !model.previewRunning }
+            // Measure again with the blank frame 06 selected: its exposure must not become the roll's.
+            model.select(5)
+            model.measureExposureAgain()
+            await wait({ model.previewRunning }, 5)
+            await wait { !model.previewRunning }
+            check("blank first", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240) && model.frames.allSatisfy(\.atRollExposure),
+                  "\(String(describing: model.rollExposure)) " + model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
             shot("7-strip-2")
             let reread = await first.loadFull()
             log("strip 1 frame 01 read back from its raw file: in memory \(first.full == nil ? "dropped" : "kept"), pixels " +

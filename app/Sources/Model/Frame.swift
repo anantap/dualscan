@@ -94,6 +94,8 @@ final class Frame: Identifiable {
     /// The file name it got when its scan started (from the name pattern); nil before.
     var fileName: String?
     var lastExposure: RGBExposure?
+    /// Whether its last preview or scan used the roll exposure (not auto exposure of its own).
+    var atRollExposure = false
     var lastFocus: Int?
 
     /// The edit source turned the way it is shown, for the stage and the strip.
@@ -133,7 +135,7 @@ final class Frame: Identifiable {
     func reset() {
         phase = .empty; skipped = false; progress = 0
         ownSettings = nil; edit = EditSettings(); rotation = 0
-        preview = nil; full = nil; fullSize = nil; proxy = nil; histogram = nil; baseEstimate = nil; rawURL = nil; fileName = nil
+        preview = nil; full = nil; fullSize = nil; proxy = nil; histogram = nil; baseEstimate = nil; rawURL = nil; fileName = nil; atRollExposure = false
         display = nil; thumb = nil; positiveStale = true
         negativeImage = nil; negativeThumb = nil; positiveImage = nil; positiveThumb = nil; error = nil
     }
