@@ -25,7 +25,7 @@ final class AppModel {
     var warmupStarted: Date?
 
     // Roll
-    var rollName = "Roll 01"
+    private(set) var rollName = "Roll 01"
     /// Where scans are kept while you work: ~/Pictures/Dual Scan/<date> <roll>.
     var libraryRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Dual Scan", isDirectory: true)
     let day = Date().formatted(.iso8601.year().month().day())
@@ -467,6 +467,10 @@ final class AppModel {
     }
 
     private func saveRaw(_ f: Frame, _ img: Image16) async {
+        // While the roll folder is being renamed, wait, so the file lands in the new folder.
+        while renaming { try? await Task.sleep(for: .milliseconds(50)) }
+        savesInFlight += 1
+        defer { savesInFlight -= 1 }
         let url = rollFolder.appendingPathComponent("Raw/\(fileStem(f))_raw.tif")
         do {
             try await Task.detached {
@@ -476,6 +480,47 @@ final class AppModel {
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    @ObservationIgnored private var renaming = false
+    @ObservationIgnored private var savesInFlight = 0
+
+    /// Renames the roll; once its folder exists, the folder is renamed on disk too and
+    /// the scans' raw files follow. False when the name can't be used (the folder exists).
+    @discardableResult
+    func renameRoll(to newName: String) async -> Bool {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), !name.contains(":") else { return false }
+        guard name != rollName else { return true }
+        guard !renaming else { return false }
+        let fm = FileManager.default
+        let old = rollFolder
+        let new = libraryRoot.appendingPathComponent("\(day) \(name)", isDirectory: true)
+        guard fm.fileExists(atPath: old.path) else {
+            rollName = name
+            return true
+        }
+        renaming = true
+        defer { renaming = false }
+        while savesInFlight > 0 { try? await Task.sleep(for: .milliseconds(50)) }
+        if fm.fileExists(atPath: new.path) {
+            message = "There's already a folder called “\(new.lastPathComponent)”."
+            return false
+        }
+        do {
+            try fm.moveItem(at: old, to: new)
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+        rollName = name
+        for f in earlierScans + frames {
+            if let u = f.rawURL, u.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == old.standardizedFileURL {
+                f.rawURL = new.appendingPathComponent("Raw").appendingPathComponent(u.lastPathComponent)
+            }
+        }
+        if chosenExportFolder?.standardizedFileURL == old.standardizedFileURL { chosenExportFolder = new }
+        return true
     }
 
     // MARK: - Conversion

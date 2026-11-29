@@ -188,7 +188,21 @@ enum SelfTest {
             model.autoEject = true
             model.addAllToQueue()
             model.perform(.startQueue)
+            // Rename the roll while strip 2 scans: the folder moves, and the scans still
+            // being saved land in the new one.
+            await wait { model.frames[0].phase == .scanning }
+            let oldFolder = model.rollFolder
+            let renamed = await model.renameRoll(to: "Renamed")
+            check("rename while scanning", renamed && !FileManager.default.fileExists(atPath: oldFolder.path)
+                  && FileManager.default.fileExists(atPath: model.rollFolder.path), "\(renamed) → \(model.rollFolder.lastPathComponent)")
             await wait { model.stripNumber == 3 }
+            check("rename keeps files", model.rollScans.allSatisfy { $0.rawURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false },
+                  model.rollScans.map { $0.rawURL?.path ?? "nil" }.joined(separator: ","))
+            do {
+                try? FileManager.default.createDirectory(at: model.libraryRoot.appendingPathComponent("\(model.day) Taken"), withIntermediateDirectories: true)
+                let refused = await model.renameRoll(to: "Taken")
+                check("rename refused", !refused && model.rollName == "Renamed", model.rollName)
+            }
             log("strip 2 done: ejected by itself → strip \(model.stripNumber), frames " + model.frames.map(\.name).joined(separator: ","))
             let raws = (try? FileManager.default.contentsOfDirectory(atPath: model.rollFolder.appendingPathComponent("Raw").path)) ?? []
             log("raw files " + raws.sorted().joined(separator: ","))

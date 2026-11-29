@@ -100,17 +100,18 @@ struct RollCard: View {
             CardKey(text: "Roll")
             VStack(alignment: .leading, spacing: 8) {
                 Dim(text: "Name")
-                FieldBox(text: $model.rollName)
+                CommitField(value: model.rollName) { await model.renameRoll(to: $0) }
             }
             VStack(alignment: .leading, spacing: 8) {
                 Dim(text: "File names")
                 CommitField(value: model.namePattern.text) { text in
-                    if let p = NamePattern(text.trimmingCharacters(in: .whitespaces)) {
-                        model.namePattern = p
-                        badPattern = false
-                    } else {
+                    guard let p = NamePattern(text.trimmingCharacters(in: .whitespaces)) else {
                         badPattern = true
+                        return false
                     }
+                    model.namePattern = p
+                    badPattern = false
+                    return true
                 }
                 if badPattern { Dim(text: "Needs a number followed by +, like 0001+") }
             }
@@ -148,6 +149,9 @@ struct ScanPanel: View {
             }
 
             if !model.queue.isEmpty || model.queueRunning { QueueCard() }
+
+            RollCard()
+            ConversionCard()
         } actions: {
             VStack(spacing: 8) {
                 let toPreview = model.selectedToPreview
@@ -200,6 +204,33 @@ struct ScanPanel: View {
         if model.queueRunning, let a = model.activeFrame { return [name, "Scanning frame \(a.name)"] }
         if model.selection.count > 1 { return [name, "\(model.selection.count) frames selected"] }
         return [name, "⇧- or ⌘-click to select more frames"]
+    }
+}
+
+/// Film type and film base: one conversion for the whole roll. Only the conversion
+/// uses them, so they can change at any time.
+struct ConversionCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        GlassCard(spacing: 16) {
+            HStack {
+                CardKey(text: "Conversion")
+                Spacer()
+                Dim(text: "Whole roll")
+            }
+            Seg(options: FilmType.allCases.map { ($0, $0.label) }, selection: $model.film)
+            if model.film != .slide {
+                FilmBaseRow(baseColor: baseColor)
+            }
+        }
+    }
+
+    private var baseColor: Color {
+        guard let b = model.filmBase else { return Theme.surface2 }
+        let c = b.map { pow(pow(10, -$0) / pow(10, -b.min()!), 1 / 2.2) }
+        return Color(red: c[0], green: c[1], blue: c[2])
     }
 }
 
@@ -343,17 +374,7 @@ struct EditPanel: View {
             HeadCard(title: model.rollName, subtitle: "\(model.editTargetLabel) · base edit", status: status, busy: model.queueRunning,
                      count: "\(model.scannedCount)", countSup: "scanned")
 
-            GlassCard(spacing: 16) {
-                HStack {
-                    CardKey(text: "Conversion")
-                    Spacer()
-                    Dim(text: "Whole roll")
-                }
-                Seg(options: FilmType.allCases.map { ($0, $0.label) }, selection: $model.film)
-                if model.film != .slide {
-                    FilmBaseRow(baseColor: baseColor)
-                }
-            }
+            ConversionCard()
 
             GlassCard {
                 HStack {
@@ -408,11 +429,6 @@ struct EditPanel: View {
         return [name, sel > 1 ? "\(sel) frames selected" : "⌘-click frames to select more"]
     }
 
-    private var baseColor: Color {
-        guard let b = model.filmBase else { return Theme.surface2 }
-        let c = b.map { pow(pow(10, -$0) / pow(10, -b.min()!), 1 / 2.2) }
-        return Color(red: c[0], green: c[1], blue: c[2])
-    }
 }
 
 struct AppPicker: View {

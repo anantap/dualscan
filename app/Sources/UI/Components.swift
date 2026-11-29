@@ -342,7 +342,8 @@ struct FolderBox: View {
 /// so half-typed text never takes effect. It shows `value` again when that changes.
 struct CommitField: View {
     let value: String
-    let commit: (String) -> Void
+    /// False when the text can't be used; the field then shows `value` again.
+    let commit: (String) async -> Bool
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -357,8 +358,14 @@ struct CommitField: View {
             .focused($focused)
             .onAppear { draft = value }
             .onChange(of: value) { if !focused { draft = value } }
-            .onSubmit { commit(draft) }
-            .onChange(of: focused) { if !focused { commit(draft) } }
+            .onSubmit { hand() }
+            .onChange(of: focused) { if !focused { hand() } }
+    }
+
+    private func hand() {
+        let text = draft
+        let shown = value
+        Task { if !(await commit(text)) { draft = shown } }
     }
 }
 
