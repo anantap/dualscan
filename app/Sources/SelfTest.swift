@@ -11,6 +11,8 @@ enum SelfTest {
 
     static func run(_ model: AppModel, to dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        runChecks()
+        if CommandLine.arguments.contains("--checks-only") { NSApp.terminate(nil); return }
         model.libraryRoot = dir.appendingPathComponent("Library")
         model.autoEject = false   // strip 1 stays in for the editing checks; strip 2 tests it
         model.folder = dir.appendingPathComponent("Export")
@@ -200,6 +202,24 @@ enum SelfTest {
         let size = f.positiveImage.map { "\($0.width)×\($0.height)" } ?? "-"
         log(String(format: "slider %@: worst stall %.1f ms, worst set %.1f ms, %d image updates in %d ticks, last shown after %.1f ms, image %@",
                    roll ? "roll-wide" : "frame", stall * 1000, setCost * 1000, updates, ticks, settle * 1000, size))
+    }
+
+    /// Logs `check <name>: ok` or `check <name>: FAIL <detail>`; CI fails on any FAIL.
+    static func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+        log("check \(name): " + (ok ? "ok" : "FAIL \(detail())"))
+    }
+
+    /// Checks of plain logic, no scanner needed.
+    static func runChecks() {
+        let p = NamePattern("2026-11-29-0001+")!
+        check("pattern next", p.next == "2026-11-29-0001", p.next)
+        check("pattern advance", p.advanced().text == "2026-11-29-0002+", p.advanced().text)
+        check("pattern overflow", NamePattern("A-9999+")!.advanced().next == "A-10000", NamePattern("A-9999+")!.advanced().next)
+        check("pattern invalid", NamePattern("2026-11-29") == nil && NamePattern("") == nil && NamePattern("a1+b2+") == nil)
+        check("pattern suffix", NamePattern("Portra-07+-x")!.advanced().next == "Portra-08-x", NamePattern("Portra-07+-x")!.advanced().next)
+        check("pattern skip", p.skipping(["2026-11-29-0001", "2026-11-29-0002"]).next == "2026-11-29-0003")
+        check("pattern date", p.withDate("2026-12-01").text == "2026-12-01-0001+" && NamePattern("Roll-0004+")!.withDate("2026-12-01").text == "Roll-0004+")
+        check("pattern default", NamePattern.defaultPattern(day: "2026-11-29").text == "2026-11-29-0001+")
     }
 
     static func log(_ s: String) {
