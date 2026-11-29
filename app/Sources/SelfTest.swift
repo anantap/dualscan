@@ -16,6 +16,8 @@ enum SelfTest {
         model.libraryRoot = dir.appendingPathComponent("Library")
         model.autoEject = false   // strip 1 stays in for the editing checks; strip 2 tests it
         model.folder = dir.appendingPathComponent("Export")
+        model.persistNames = false   // the real preferences keep their own counter
+        model.namePattern = NamePattern("Test-0001+")!
         func shot(_ name: String) {
             let view = MainView().environment(model).frame(width: 1440, height: 900)
             let r = ImageRenderer(content: view)
@@ -72,6 +74,11 @@ enum SelfTest {
         try? await Task.sleep(for: .seconds(1))
         shot("4-editing-while-scanning")
         await wait { !model.queueRunning && model.queue.isEmpty }
+        do {
+            let raws = (try? FileManager.default.contentsOfDirectory(atPath: model.rollFolder.appendingPathComponent("Raw").path))?.sorted() ?? []
+            check("names strip 1", raws == (1...5).map { String(format: "Test-%04d_raw.tif", $0) }, raws.joined(separator: ","))
+            check("names next", model.namePattern.text == "Test-0006+", model.namePattern.text)
+        }
         model.select(0)
         await measureSlider(model, roll: false)
         await measureSlider(model, roll: true)
@@ -148,6 +155,7 @@ enum SelfTest {
             log("strip 2 done: ejected by itself → strip \(model.stripNumber), frames " + model.frames.map(\.name).joined(separator: ","))
             let raws = (try? FileManager.default.contentsOfDirectory(atPath: model.rollFolder.appendingPathComponent("Raw").path)) ?? []
             log("raw files " + raws.sorted().joined(separator: ","))
+            check("names strip 2", raws.count == 10 && raws.sorted().last == "Test-0010_raw.tif", raws.sorted().joined(separator: ","))
             let all = await model.export(model.rollScans, ExportOptions(formats: [.baseTIFF]), reveal: false)
             log("whole roll after strip 2: \(before) + strip 2 → \(model.rollScans.count) scans, exported \(all.count) base TIFFs: " + all.map(\.lastPathComponent).joined(separator: ","))
         }

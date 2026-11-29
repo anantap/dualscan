@@ -91,6 +91,8 @@ final class Frame: Identifiable {
     /// Film base density measured in this frame's edit source.
     @ObservationIgnored var baseEstimate: [Double]?
     var rawURL: URL?
+    /// The file name it got when its scan started (from the name pattern); nil before.
+    var fileName: String?
     var lastExposure: RGBExposure?
     var lastFocus: Int?
 
@@ -131,7 +133,7 @@ final class Frame: Identifiable {
     func reset() {
         phase = .empty; skipped = false; progress = 0
         ownSettings = nil; edit = EditSettings(); rotation = 0
-        preview = nil; full = nil; fullSize = nil; proxy = nil; histogram = nil; baseEstimate = nil; rawURL = nil
+        preview = nil; full = nil; fullSize = nil; proxy = nil; histogram = nil; baseEstimate = nil; rawURL = nil; fileName = nil
         display = nil; thumb = nil; positiveStale = true
         negativeImage = nil; negativeThumb = nil; positiveImage = nil; positiveThumb = nil; error = nil
     }

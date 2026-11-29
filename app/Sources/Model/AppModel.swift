@@ -36,6 +36,12 @@ final class AppModel {
         get { chosenExportFolder ?? rollFolder }
         set { chosenExportFolder = newValue }
     }
+    /// The next file name, like VueScan's `2026-11-29-0001+`; kept between launches.
+    var namePattern: NamePattern {
+        didSet { if persistNames { UserDefaults.standard.set(namePattern.text, forKey: "namePattern") } }
+    }
+    /// Off in the self-test, so it never touches the real counter.
+    @ObservationIgnored var persistNames = true
     var film: FilmType = .color { didSet { (scanner as? SimulatedScanner)?.film = film; rerenderAll() } }
     var extraWarmupMinutes: Int {
         didSet { UserDefaults.standard.set(extraWarmupMinutes, forKey: "extraWarmup") }
@@ -100,6 +106,9 @@ final class AppModel {
     init() {
         let saved = UserDefaults.standard.object(forKey: "extraWarmup") as? Int
         extraWarmupMinutes = saved ?? 2
+        let today = Date().formatted(.iso8601.year().month().day())
+        let stored = UserDefaults.standard.string(forKey: "namePattern").flatMap(NamePattern.init)
+        namePattern = (stored ?? .defaultPattern(day: today)).withDate(today)
     }
 
     // MARK: - Derived
@@ -344,6 +353,7 @@ final class AppModel {
             f.phase = .scanning
             f.progress = 0
             activeFrame = f
+            assignName(f)
             if let t = lastScanEnded { SelfTest.log(String(format: "scanner idle between frames: %.0f ms", Date().timeIntervalSince(t) * 1000)) }
             do {
                 let result = try await scanner.scan(ScanRequest(frame: f.position, settings: settings(for: f), preview: false)) { p in
@@ -593,9 +603,19 @@ final class AppModel {
 
     // MARK: - Export
 
-    func fileStem(_ f: Frame) -> String {
-        let slug = rollName.replacingOccurrences(of: " ", with: "")
-        return "\(slug)_\(f.name)"
+    func fileStem(_ f: Frame) -> String { f.fileName ?? f.name }
+
+    /// Gives a frame the next name when its scan starts, so names follow the scan
+    /// order. A name already in the roll's Raw folder or on another frame is skipped.
+    func assignName(_ f: Frame) {
+        guard f.fileName == nil else { return }
+        let raw = rollFolder.appendingPathComponent("Raw")
+        var taken = Set(((try? FileManager.default.contentsOfDirectory(atPath: raw.path)) ?? [])
+            .filter { $0.hasSuffix("_raw.tif") }.map { String($0.dropLast("_raw.tif".count)) })
+        taken.formUnion((frames + earlierScans).compactMap(\.fileName))
+        namePattern = namePattern.skipping(taken)
+        f.fileName = namePattern.next
+        namePattern = namePattern.advanced()
     }
 
     func chooseFolder() {

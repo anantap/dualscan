@@ -93,6 +93,7 @@ struct ConnectPanel: View {
 
 struct RollCard: View {
     @Environment(AppModel.self) private var model
+    @State private var badPattern = false
     var body: some View {
         @Bindable var model = model
         GlassCard(spacing: 16) {
@@ -101,7 +102,19 @@ struct RollCard: View {
                 Dim(text: "Name")
                 FieldBox(text: $model.rollName)
             }
-            Dim(text: "Used in the file names. You choose where to export after scanning.")
+            VStack(alignment: .leading, spacing: 8) {
+                Dim(text: "File names")
+                CommitField(value: model.namePattern.text) { text in
+                    if let p = NamePattern(text.trimmingCharacters(in: .whitespaces)) {
+                        model.namePattern = p
+                        badPattern = false
+                    } else {
+                        badPattern = true
+                    }
+                }
+                if badPattern { Dim(text: "Needs a number followed by +, like 0001+") }
+            }
+            Dim(text: "The folder is named after the roll. You choose where to export after scanning.")
         }
     }
 }

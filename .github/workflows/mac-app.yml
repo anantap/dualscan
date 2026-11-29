@@ -62,6 +62,8 @@ jobs:
           grep -q 'pixels identical' "$OUT/log.txt"       # earlier strips read back exactly
           grep -q 'ejected by itself' "$OUT/log.txt"       # auto-eject after the queue
           grep -q 'exported 10 base TIFFs' "$OUT/log.txt"  # numbers continue: no overwrites
+          grep -q 'check names strip 2: ok' "$OUT/log.txt" # VueScan-style names count on across strips
+          if grep -E '^check .*: FAIL' "$OUT/log.txt"; then exit 1; fi
           mkdir -p selftest && cp "$OUT"/*.png "$OUT/log.txt" selftest/
 
       - name: Package the app

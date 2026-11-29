@@ -338,6 +338,30 @@ struct FolderBox: View {
     }
 }
 
+/// A text field that hands its text over only on Return or when it loses focus,
+/// so half-typed text never takes effect. It shows `value` again when that changes.
+struct CommitField: View {
+    let value: String
+    let commit: (String) -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $draft)
+            .textFieldStyle(.plain)
+            .font(.m)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 20)
+            .frame(height: 48)
+            .background(Capsule().fill(Theme.surface2))
+            .focused($focused)
+            .onAppear { draft = value }
+            .onChange(of: value) { if !focused { draft = value } }
+            .onSubmit { commit(draft) }
+            .onChange(of: focused) { if !focused { commit(draft) } }
+    }
+}
+
 struct FieldBox: View {
     @Binding var text: String
     var body: some View {
