@@ -12,6 +12,7 @@ enum SelfTest {
     static func run(_ model: AppModel, to dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         runChecks()
+        await runModelChecks(dir)
         if CommandLine.arguments.contains("--checks-only") { NSApp.terminate(nil); return }
         model.libraryRoot = dir.appendingPathComponent("Library")
         model.autoEject = false   // strip 1 stays in for the editing checks; strip 2 tests it
@@ -58,6 +59,20 @@ enum SelfTest {
         await wait { !model.previewRunning && model.previewedCount == 6 }
         check("roll exposure", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240), "\(String(describing: model.rollExposure))")
         check("all at roll exposure", model.frames.allSatisfy(\.atRollExposure), model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
+        do {
+            // Stopping "Measure again" keeps the exposure the roll had.
+            let before = model.rollExposure
+            model.select(0)
+            model.measureExposureAgain()
+            await wait({ model.previewRunning }, 5)
+            model.stopPreview()
+            await wait { !model.previewRunning }
+            check("measure stopped keeps exposure", before != nil && model.rollExposure == before, "\(String(describing: model.rollExposure))")
+            // Preview the strip again at it, so the rest of the run starts as before.
+            model.measureExposureAgain()
+            await wait({ model.previewRunning }, 5)
+            await wait { !model.previewRunning }
+        }
         do {
             model.select(0)
             let was = model.showPositivePreview
@@ -170,6 +185,10 @@ enum SelfTest {
             let before = model.rollScans.count
             let first = model.frames[0], original = first.full
             model.eject()
+            await wait { model.stripNumber == 2 }
+            model.previewSelected()
+            try? await Task.sleep(for: .milliseconds(300))
+            check("no preview without holder", model.holderIn || !model.previewRunning, "holder \(model.holderIn), running \(model.previewRunning)")
             await wait { model.stripNumber == 2 && model.holderIn }
             model.perform(.preview)
             await wait { model.previewedCount == 6 && !model.previewRunning }
@@ -279,6 +298,37 @@ enum SelfTest {
         check("pattern skip", p.skipping(["2026-11-29-0001", "2026-11-29-0002"]).next == "2026-11-29-0003")
         check("pattern date", p.withDate("2026-12-01").text == "2026-12-01-0001+" && NamePattern("Roll-0004+")!.withDate("2026-12-01").text == "Roll-0004+")
         check("pattern default", NamePattern.defaultPattern(day: "2026-11-29").text == "2026-11-29-0001+")
+        check("pattern no folders", NamePattern("Roll/0001+") == nil && NamePattern("a:0001+") == nil && NamePattern(".0001+") == nil)
+        check("pattern too long", NamePattern("1234567890+") == nil && NamePattern("9223372036854775807+") == nil)
+        check("commit only changes", !CommitField.shouldCommit("a", over: "a") && CommitField.shouldCommit("b", over: "a"))
+    }
+
+    /// Checks on a second model in its own folder, away from the main run.
+    static func runModelChecks(_ dir: URL) async {
+        let root = dir.appendingPathComponent("Checks")
+        do {
+            let m = AppModel()
+            m.persistNames = false
+            m.libraryRoot = root.appendingPathComponent("Library")
+            m.folder = root.appendingPathComponent("Export")
+            try? FileManager.default.createDirectory(at: m.folder, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: m.folder.appendingPathComponent("Same-0001.jpg").path, contents: Data())
+            m.namePattern = NamePattern("Same-0001+")!
+            let f = Frame(number: 1, position: 1)
+            m.assignName(f)
+            check("names skip export folder", f.fileName == "Same-0002", f.fileName ?? "nil")
+        }
+        do {
+            let m = AppModel()
+            m.libraryRoot = root.appendingPathComponent("Library2")
+            await m.beginSave()
+            let rename = Task { await m.renameRoll(to: "Later") }
+            try? await Task.sleep(for: .milliseconds(300))
+            let early = m.rollName == "Later"
+            m.endSave()
+            let ok = await rename.value
+            check("rename waits for first save", !early && ok && m.rollName == "Later", "early \(early), ok \(ok), name \(m.rollName)")
+        }
     }
 
     static func log(_ s: String) {

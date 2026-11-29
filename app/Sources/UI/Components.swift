@@ -362,9 +362,13 @@ struct CommitField: View {
             .onChange(of: focused) { if !focused { hand() } }
     }
 
+    /// Whether the field's text is new; leaving the field after Return hands nothing over twice.
+    static func shouldCommit(_ draft: String, over value: String) -> Bool { draft != value }
+
     private func hand() {
         let text = draft
         let shown = value
+        guard Self.shouldCommit(text, over: shown) else { return }
         Task { if !(await commit(text)) { draft = shown } }
     }
 }

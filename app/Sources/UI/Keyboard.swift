@@ -50,7 +50,7 @@ extension AppModel {
             guard !queue.isEmpty, !queueRunning, !previewRunning else { return false }
             startQueue()
         case .preview:
-            guard !selectedToPreview.isEmpty, !queueRunning, !previewRunning else { return false }
+            guard canPreview, !selectedToPreview.isEmpty else { return false }
             previewSelected()
         case .rotate:
             guard selected.display != nil else { return false }

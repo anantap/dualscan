@@ -251,10 +251,12 @@ final class AppModel {
     }
 
     func eject() {
-        guard let scanner, !queueRunning, !previewRunning else { return }
+        guard let scanner, !queueRunning, !previewRunning, !ejecting else { return }
+        ejecting = true
         Task {
             do { try await scanner.eject() } catch { message = error.localizedDescription }
             holderIn = false
+            ejecting = false
             if frames.contains(where: \.isScanned) {
                 startNextStrip()
             } else {
@@ -273,10 +275,14 @@ final class AppModel {
     private(set) var previewTotal = 0
     private(set) var previewDone = 0
 
+    /// The holder is in and the scanner is free.
+    var canPreview: Bool { holderIn && !ejecting && !previewRunning && !queueRunning }
+    @ObservationIgnored private var ejecting = false
+
     /// Previews the selected frames that have no preview yet.
     func previewSelected() {
         let list = selectedToPreview
-        guard !list.isEmpty, !previewRunning, !queueRunning else { return }
+        guard canPreview, !list.isEmpty else { return }
         Task { await previewFrames(list) }
     }
 
@@ -322,8 +328,10 @@ final class AppModel {
                 if !settings.autoExposure {
                     f.atRollExposure = true
                 } else if !blank, rollExposure == nil, let e = result.exposure {
-                    // The first frame with something on it sets the exposure for the roll.
+                    // The first frame with something on it sets the exposure for the roll;
+                    // frames previewed at an earlier one get previewed again.
                     rollExposure = e
+                    for other in frames { other.atRollExposure = false }
                     f.atRollExposure = true
                 } else {
                     f.atRollExposure = false
@@ -345,13 +353,17 @@ final class AppModel {
     /// with something on it) and previews the strip's other frames at it.
     func measureExposureAgain() {
         guard !previewRunning, !queueRunning else { return }
-        let canPreview: (Frame) -> Bool = { $0.phase == .empty || $0.phase == .previewed || $0.phase == .queued }
-        let first = canPreview(selected) ? [selected] : []
+        let previewable: (Frame) -> Bool = { $0.phase == .empty || $0.phase == .previewed || $0.phase == .queued }
+        let first = previewable(selected) ? [selected] : []
         let others = frames.filter { $0 !== selected && ($0.phase == .previewed || $0.phase == .queued) }
-        guard !(first + others).isEmpty else { return }
+        guard canPreview, !(first + others).isEmpty else { return }
+        let old = rollExposure
         rollExposure = nil
-        for f in first + others { f.atRollExposure = false }
-        Task { await previewFrames(first + others) }
+        Task {
+            await previewFrames(first + others)
+            // Stopped (or failed) before a frame with something on it: keep what the roll had.
+            if rollExposure == nil { rollExposure = old }
+        }
     }
 
     /// What the scanner gets for a frame: with auto exposure, the roll's exposure
@@ -467,10 +479,8 @@ final class AppModel {
     }
 
     private func saveRaw(_ f: Frame, _ img: Image16) async {
-        // While the roll folder is being renamed, wait, so the file lands in the new folder.
-        while renaming { try? await Task.sleep(for: .milliseconds(50)) }
-        savesInFlight += 1
-        defer { savesInFlight -= 1 }
+        await beginSave()
+        defer { endSave() }
         let url = rollFolder.appendingPathComponent("Raw/\(fileStem(f))_raw.tif")
         do {
             try await Task.detached {
@@ -485,6 +495,15 @@ final class AppModel {
     @ObservationIgnored private var renaming = false
     @ObservationIgnored private var savesInFlight = 0
 
+    /// A file is about to be written into the roll folder. While the folder is being
+    /// renamed this waits, so the file lands in the new folder; a rename waits for it.
+    func beginSave() async {
+        while renaming { try? await Task.sleep(for: .milliseconds(50)) }
+        savesInFlight += 1
+    }
+
+    func endSave() { savesInFlight -= 1 }
+
     /// Renames the roll; once its folder exists, the folder is renamed on disk too and
     /// the scans' raw files follow. False when the name can't be used (the folder exists).
     @discardableResult
@@ -494,15 +513,16 @@ final class AppModel {
         guard name != rollName else { return true }
         guard !renaming else { return false }
         let fm = FileManager.default
+        renaming = true
+        defer { renaming = false }
+        // A save that is under way may be about to create the roll folder: let it finish first.
+        while savesInFlight > 0 { try? await Task.sleep(for: .milliseconds(50)) }
         let old = rollFolder
         let new = libraryRoot.appendingPathComponent("\(day) \(name)", isDirectory: true)
         guard fm.fileExists(atPath: old.path) else {
             rollName = name
             return true
         }
-        renaming = true
-        defer { renaming = false }
-        while savesInFlight > 0 { try? await Task.sleep(for: .milliseconds(50)) }
         if fm.fileExists(atPath: new.path) {
             message = "There's already a folder called “\(new.lastPathComponent)”."
             return false
@@ -731,6 +751,11 @@ final class AppModel {
         let raw = rollFolder.appendingPathComponent("Raw")
         var taken = Set(((try? FileManager.default.contentsOfDirectory(atPath: raw.path)) ?? [])
             .filter { $0.hasSuffix("_raw.tif") }.map { String($0.dropLast("_raw.tif".count)) })
+        // Names already in the export folder too, so an export never overwrites an earlier roll.
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            if file.hasSuffix("_raw.tif") { taken.insert(String(file.dropLast("_raw.tif".count))) }
+            else if file.hasSuffix(".tif") || file.hasSuffix(".jpg") { taken.insert(String(file.dropLast(4))) }
+        }
         taken.formUnion((frames + earlierScans).compactMap(\.fileName))
         namePattern = namePattern.skipping(taken)
         f.fileName = namePattern.next

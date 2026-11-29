@@ -11,10 +11,12 @@ struct NamePattern: Equatable {
     private let suffix: String
 
     init?(_ text: String) {
+        // A name, not a path: no folders, nothing hidden.
+        guard !text.contains("/"), !text.contains(":"), !text.hasPrefix(".") else { return nil }
         let matches = text.matches(of: try! Regex(#"\d+\+"#))
         guard matches.count == 1, let m = matches.first else { return nil }
         let digits = text[m.range].dropLast()
-        guard let n = Int(digits) else { return nil }
+        guard digits.count <= 9, let n = Int(digits) else { return nil }
         self.text = text
         prefix = String(text[..<m.range.lowerBound])
         number = n

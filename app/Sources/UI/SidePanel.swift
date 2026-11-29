@@ -295,8 +295,8 @@ struct SettingsCard: View {
                     Button("Measure again") { model.measureExposureAgain() }
                         .chip(small: true)
                         .help("Measures on the selected frame and previews the strip again")
-                        .disabled(busy || model.rollExposure == nil)
-                        .opacity(busy || model.rollExposure == nil ? 0.4 : 1)
+                        .disabled(busy || model.previewedCount == 0)
+                        .opacity(busy || model.previewedCount == 0 ? 0.4 : 1)
                 }
             }
             if !s.autoExposure {
