@@ -81,13 +81,14 @@ struct StripView: View {
 }
 
 struct FrameThumb: View {
+    @Environment(AppModel.self) private var model
     let frame: Frame
     let active: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                if let img = frame.isScanned ? (frame.positiveThumb ?? frame.negativeThumb) : frame.negativeThumb {
+                if let img = frame.isScanned || model.showPositivePreview ? (frame.positiveThumb ?? frame.negativeThumb) : frame.negativeThumb {
                     Image(decorative: img, scale: 1).resizable().scaledToFill()
                 } else {
                     RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))

@@ -208,6 +208,7 @@ struct Toolbar: View {
             } else if f.preview != nil {
                 Button("Show as positive") { model.showPositivePreview.toggle() }
                     .chip(model.showPositivePreview ? .on : .normal)
+                    .help("Show the negative (B)")
                 Button("Add all to queue") { model.addAllToQueue() }.chip()
                     .disabled(!model.frames.contains { $0.phase == .previewed && !$0.skipped })
             }

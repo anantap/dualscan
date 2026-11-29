@@ -97,7 +97,7 @@ final class AppModel {
     var savedStocks: [String: [Double]] = (UserDefaults.standard.dictionary(forKey: "filmStocks") as? [String: [Double]]) ?? [:] {
         didSet { UserDefaults.standard.set(savedStocks, forKey: "filmStocks") }
     }
-    var showPositivePreview = false
+    var showPositivePreview = true
     var showBefore = false
     var showExport = false
     /// Whether the export sheet exports the whole roll or the selection.

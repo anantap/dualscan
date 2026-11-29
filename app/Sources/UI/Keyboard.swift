@@ -56,8 +56,9 @@ extension AppModel {
             guard selected.display != nil else { return false }
             rotateSelected()
         case .beforeAfter:
-            guard selected.isScanned else { return false }
-            showBefore.toggle()
+            if selected.isScanned { showBefore.toggle() }
+            else if selected.preview != nil { showPositivePreview.toggle() }
+            else { return false }
         case .eject:
             guard !queueRunning, !previewRunning else { return false }
             eject()

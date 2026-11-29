@@ -58,6 +58,15 @@ enum SelfTest {
         await wait { !model.previewRunning && model.previewedCount == 6 }
         check("roll exposure", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240), "\(String(describing: model.rollExposure))")
         check("all at roll exposure", model.frames.allSatisfy(\.atRollExposure), model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
+        do {
+            model.select(0)
+            let was = model.showPositivePreview
+            let handled = model.perform(.beforeAfter)
+            check("B flips preview", was && handled && !model.showPositivePreview, "was \(was), handled \(handled), now \(model.showPositivePreview)")
+            model.perform(.beforeAfter)
+            try? await Task.sleep(for: .seconds(1))
+            shot("3-preview-positive")
+        }
         model.select(2)
         model.select(4, modifiers: .shift)
         log("shift-select 03…05 → can add: " + model.selectedToQueue.map(\.name).joined(separator: ","))
