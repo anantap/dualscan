@@ -28,11 +28,12 @@ struct PanelLayout<Cards: View, Actions: View>: View {
     @ViewBuilder var cards: Cards
     @ViewBuilder var actions: Actions
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 8) { cards }
+                VStack(spacing: 0) { cards }
             }
             actions
+                .padding(EdgeInsets(top: 16, leading: 24, bottom: 24, trailing: 24))
         }
     }
 }
@@ -49,7 +50,7 @@ struct ConnectPanel: View {
                 HeadCard(title: "Dual Scan", subtitle: subtitle, status: status, busy: model.mode == .connecting,
                          count: elapsed(ctx.date), countSup: model.mode == .connecting ? "elapsed" : "")
             }
-            GlassCard(spacing: 16) {
+            PanelSection(spacing: 16) {
                 CardKey(text: "Warm-up")
                 VStack(alignment: .leading, spacing: 8) {
                     Dim(text: "Extra time after the scanner is ready")
@@ -58,7 +59,7 @@ struct ConnectPanel: View {
                 Dim(text: "A longer warm-up keeps colour steadier across the roll.")
             }
             RollCard()
-            GlassCard {
+            PanelSection {
                 CardKey(text: "Film")
                 Seg(options: FilmType.allCases.map { ($0, $0.label) }, selection: $model.film)
             }
@@ -96,7 +97,7 @@ struct RollCard: View {
     @State private var badPattern = false
     var body: some View {
         @Bindable var model = model
-        GlassCard(spacing: 16) {
+        PanelSection(spacing: 16) {
             CardKey(text: "Roll")
             VStack(alignment: .leading, spacing: 8) {
                 Dim(text: "Name")
@@ -139,7 +140,7 @@ struct ScanPanel: View {
             }
 
             if f.skipped {
-                GlassCard(spacing: 16) {
+                PanelSection(spacing: 16) {
                     CardKey(text: "Frame \(f.name)")
                     Text("This frame is skipped. It looked blank, or you chose to skip it.")
                     Button("Don't skip it") { f.skipped = false }.chip(wide: true)
@@ -214,7 +215,7 @@ struct ConversionCard: View {
 
     var body: some View {
         @Bindable var model = model
-        GlassCard(spacing: 16) {
+        PanelSection(spacing: 16) {
             HStack {
                 CardKey(text: "Conversion")
                 Spacer()
@@ -228,7 +229,7 @@ struct ConversionCard: View {
     }
 
     private var baseColor: Color {
-        guard let b = model.filmBase else { return Theme.surface2 }
+        guard let b = model.filmBase else { return Theme.faint }
         let c = b.map { pow(pow(10, -$0) / pow(10, -b.min()!), 1 / 2.2) }
         return Color(red: c[0], green: c[1], blue: c[2])
     }
@@ -236,22 +237,22 @@ struct ConversionCard: View {
 
 struct NextCard: View {
     var body: some View {
-        GlassCard(spacing: 16) {
+        PanelSection(spacing: 16) {
             CardKey(text: "Next")
             Text("Select the frames on the strip and preview them (P). Check each frame, then add it to the scan queue. You can start building the queue before the preview is done.")
                 .fixedSize(horizontal: false, vertical: true)
-            Divider().overlay(Theme.line)
+            Hairline()
             VStack(alignment: .leading, spacing: 10) {
-                Dim(text: "The dots under each frame show how far it is")
+                Dim(text: "The squares under each frame show how far it is")
                 legend("Previewed", 1)
                 legend("In the scan queue", 2)
                 legend("Scanned, ready to edit", 3)
                 legend("Exported", 4)
                 HStack {
-                    Dim(text: "Light dot: busy now · rings: skipped")
+                    Dim(text: "Blue: busy now · outlined: skipped")
                     Spacer()
-                    PhaseDots(filled: 0, busy: 0).mask(alignment: .leading) { Rectangle().frame(width: 8) }
-                    PhaseDots(filled: 0, busy: nil, skipped: true).mask(alignment: .leading) { Rectangle().frame(width: 8) }
+                    PhaseDots(filled: 0, busy: 0).mask(alignment: .leading) { Rectangle().frame(width: 6) }
+                    PhaseDots(filled: 0, busy: nil, skipped: true).mask(alignment: .leading) { Rectangle().frame(width: 6) }
                 }
             }
         }
@@ -268,7 +269,7 @@ struct SettingsCard: View {
     var body: some View {
         @Bindable var model = model
         let s = model.shownSettings
-        GlassCard(spacing: 16) {
+        PanelSection(spacing: 16) {
             HStack {
                 CardKey(text: "Scan settings")
                 Spacer()
@@ -286,7 +287,7 @@ struct SettingsCard: View {
             if s.autoExposure {
                 HStack {
                     if let e = model.rollExposure {
-                        Dim(text: "Roll: R \(e.r) · G \(e.g) · B \(e.b)")
+                        Text("R \(e.r) · G \(e.g) · B \(e.b)").font(.pixel(12)).foregroundStyle(Theme.textDim)
                     } else {
                         Dim(text: "Measured on the first preview")
                     }
@@ -325,7 +326,7 @@ struct QueueCard: View {
 
     var body: some View {
         let items = model.frames.filter { $0.phase == .queued || $0.phase == .scanning }
-        GlassCard {
+        PanelSection {
             HStack {
                 CardKey(text: "Scan queue")
                 Spacer()
@@ -334,13 +335,16 @@ struct QueueCard: View {
                 }
             }
             ForEach(items) { f in
-                HStack(spacing: 12) {
+                HStack(spacing: 16) {
                     if let img = f.negativeThumb {
                         Image(decorative: img, scale: 1).resizable().scaledToFill()
-                            .frame(width: 48, height: 32).clipShape(RoundedRectangle(cornerRadius: 4))
+                            .frame(width: 48, height: 32).clipped()
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Frame \(f.name)")
+                        HStack(spacing: 8) {
+                            Text("Frame \(f.name)")
+                            if f.phase == .scanning { StatusSquare() }
+                        }
                         Dim(text: f.phase == .scanning ? "Scanning · \(Int(f.progress * 100))%" : model.settings(for: f).summary)
                     }
                     Spacer()
@@ -350,9 +354,7 @@ struct QueueCard: View {
                             .accessibilityLabel("Remove frame \(f.name) from the queue")
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(f.phase == .scanning ? Theme.accent.opacity(0.5) : .clear, lineWidth: 1.5))
+                .padding(.vertical, 4)
                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                         removal: .move(edge: .leading).combined(with: .opacity)))
             }
@@ -376,7 +378,7 @@ struct EditPanel: View {
 
             ConversionCard()
 
-            GlassCard {
+            PanelSection(spacing: 12) {
                 HStack {
                     CardKey(text: "Levels")
                     Spacer()
@@ -388,7 +390,7 @@ struct EditPanel: View {
                 BarSlider(label: "White point", value: $model.shownEdit.white, range: -50...50)
             }
 
-            GlassCard {
+            PanelSection(spacing: 12) {
                 HStack {
                     CardKey(text: "Color")
                     Spacer()
@@ -406,7 +408,7 @@ struct EditPanel: View {
                         .buttonStyle(.plain).font(.s).foregroundStyle(Theme.textDim)
                     Spacer()
                     Button("Copy to all frames") { model.copyEditToAll() }
-                        .buttonStyle(.plain).font(.s).foregroundStyle(Theme.accentText)
+                        .buttonStyle(.plain).font(.s).foregroundStyle(Theme.text)
                 }
                 .padding(.top, 4)
             }
@@ -480,8 +482,8 @@ struct FilmBaseRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 8).fill(baseColor)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.15)))
+            Rectangle().fill(baseColor)
+                .overlay(Rectangle().strokeBorder(Theme.line))
                 .frame(width: 32, height: 32)
             Menu {
                 Button("Measure from the roll") { model.resetBase() }

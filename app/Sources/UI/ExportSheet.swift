@@ -26,7 +26,7 @@ struct ExportSheet: View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Export").foregroundStyle(Theme.text)
+                    Text("Export").font(.pixel(24)).foregroundStyle(Theme.text)
                     Text(frames.isEmpty ? "No scans" : (frames.count > 1 ? "Frames " : "Frame ") + frames.map(\.name).joined(separator: ", "))
                         .foregroundStyle(Theme.textDim)
                 }
@@ -85,7 +85,7 @@ struct ExportSheet: View {
             try? await Task.sleep(for: .milliseconds(150))
             bytes = await model.estimatedBytes(frames, o)
         }
-        .background(Color(red: 40 / 255, green: 39 / 255, blue: 36 / 255))
+        .background(Theme.bg)
         .font(.m)
         .foregroundStyle(Theme.text)
     }
@@ -96,17 +96,17 @@ struct ExportSheet: View {
             HStack(spacing: 16) {
                 Text(tag).font(.pixel(14))
                     .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(on ? Theme.accent : .white.opacity(0.08)))
-                    .foregroundStyle(on ? .white : Theme.text)
+                    .background(Rectangle().fill(on ? Theme.text : .clear))
+                    .overlay(Rectangle().strokeBorder(on ? .clear : Theme.line, lineWidth: 1))
+                    .foregroundStyle(on ? Theme.bg : Theme.textDim)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
                     Dim(text: detail)
                 }
                 Spacer()
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Theme.accent : .clear, lineWidth: 1.5))
+            .padding(.vertical, 12)
+            .overlay(alignment: .bottom) { Hairline() }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

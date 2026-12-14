@@ -10,35 +10,32 @@ enum Motion {
     static let fade = Animation.easeOut(duration: 0.2)
 }
 
-// MARK: - Cards
+// MARK: - Sections
 
-struct GlassCard<Content: View>: View {
-    var spacing: CGFloat = 8
+/// One section of the side panel: no card, a hairline under it.
+struct PanelSection<Content: View>: View {
+    var spacing: CGFloat = 16
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Glass())
+            .overlay(alignment: .bottom) { Hairline() }
     }
 }
 
-struct Glass: View {
-    var radius: CGFloat = 24
+struct Hairline: View {
+    var vertical = false
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(Theme.surface)
-            .overlay(alignment: .top) {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.07), .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.25), radius: 15, y: 10)
+        Rectangle().fill(Theme.line)
+            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
     }
 }
 
+/// A section's name: small, grey, uppercase.
 struct CardKey: View {
     let text: String
-    var body: some View { Text(text).font(.s).foregroundStyle(Theme.text) }
+    var body: some View { Text(text.uppercased()).font(.geist(11)).tracking(0.9).foregroundStyle(Theme.textDim) }
 }
 
 struct Dim: View {
@@ -46,7 +43,14 @@ struct Dim: View {
     var body: some View { Text(text).font(.s).foregroundStyle(Theme.textDim) }
 }
 
-/// The head card: title in two tints with a slow glow behind it.
+/// An 8 × 8 square: blue when something is busy, grey when it's idle.
+struct StatusSquare: View {
+    var on = true
+    var size: CGFloat = 8
+    var body: some View { Rectangle().fill(on ? Theme.accent : Theme.textDim).frame(width: size, height: size) }
+}
+
+/// The head of the side panel: title, what's happening, and one big number.
 struct HeadCard: View {
     let title: String
     let subtitle: String
@@ -56,18 +60,16 @@ struct HeadCard: View {
     let countSup: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).foregroundStyle(Theme.text)
-                Text(subtitle).foregroundStyle(Theme.textDim)
+                Text(title).font(.pixel(24)).foregroundStyle(Theme.text)
+                Text(subtitle).font(.m).foregroundStyle(Theme.textDim)
             }
-            .font(.l)
-            Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(status.enumerated()), id: \.offset) { i, line in
-                        HStack(spacing: 6) {
-                            if i == 0 { Circle().fill(busy ? Theme.accent : Theme.ok).frame(width: 8, height: 8) }
+                        HStack(spacing: 8) {
+                            if i == 0 { StatusSquare(on: busy) } else { Color.clear.frame(width: 8, height: 8) }
                             Text(line)
                         }
                     }
@@ -76,37 +78,22 @@ struct HeadCard: View {
                 Spacer(minLength: 0)
                 HStack(alignment: .top, spacing: 4) {
                     Text(count).font(.pixel(48)).monospacedDigit().foregroundStyle(Theme.text)
-                    Text(countSup).font(.s).foregroundStyle(Theme.textDim)
+                    CardKey(text: countSup)
                 }
                 .lineLimit(1)
                 .fixedSize()
             }
         }
         .padding(24)
-        .frame(maxWidth: .infinity, minHeight: 168, alignment: .topLeading)
-        .background(alignment: .topTrailing) { Blob().offset(x: 88, y: -72) }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .background(Glass())
-    }
-}
-
-struct Blob: View {
-    @State private var phase = false
-    var body: some View {
-        Ellipse()
-            .fill(LinearGradient(colors: [Color(hex: 0xF4733F), Color(hex: 0xC9583A), Color(hex: 0x8A4D6B)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(width: 220, height: 190)
-            .rotationEffect(.degrees(phase ? 24 : -16))
-            .offset(x: phase ? -60 : 0, y: phase ? 40 : 0)
-            .blur(radius: 36)
-            .opacity(0.7)
-            .onAppear { withAnimation(.easeInOut(duration: 20).repeatForever(autoreverses: true)) { phase = true } }
-            .allowsHitTesting(false)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 
 // MARK: - Buttons
 
+/// Pills: the main one white with black text, the rest outlined.
+/// `on` is an outlined pill that's switched on: white, like the main one.
 struct ChipStyle: ButtonStyle {
     enum Kind { case normal, on, primary }
     var kind: Kind = .normal
@@ -115,22 +102,25 @@ struct ChipStyle: ButtonStyle {
     var small = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let filled = kind != .normal
         configuration.label
-            .font(small ? .s : .m)
+            .font(.pixel(small ? 12 : 14))
             .lineLimit(1)
             .padding(.horizontal, small ? 12 : 16)
             .frame(height: height)
             .frame(maxWidth: wide ? .infinity : nil)
-            .foregroundStyle(kind == .on ? Theme.bg : (kind == .primary ? .white : Theme.text))
+            .foregroundStyle(filled ? Theme.bg : Theme.text)
             .background(Capsule().fill(background(configuration.isPressed)))
+            .overlay { if !filled { Capsule().strokeBorder(Theme.line, lineWidth: 1) } }
             .contentShape(Capsule())
     }
 
     private func background(_ pressed: Bool) -> Color {
         switch kind {
-        case .normal: return pressed ? .white.opacity(0.12) : Theme.surface2
+        case .normal: return pressed ? .white.opacity(0.08) : .clear
         case .on: return Theme.text
-        case .primary: return pressed ? Color(hex: 0xF28B4F) : Theme.accent
+        // Like Ukur's Measure: the main button flashes blue when pressed.
+        case .primary: return pressed ? Theme.accent : Theme.text
         }
     }
 }
@@ -143,6 +133,7 @@ extension View {
 
 // MARK: - Segmented
 
+/// An outlined pill; the chosen option sits on a white knob that slides to it.
 struct Seg<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
@@ -150,17 +141,16 @@ struct Seg<T: Hashable>: View {
     @Namespace private var pill
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(options, id: \.0) { value, label in
                 Button { withAnimation(Motion.slide) { selection = value } } label: {
                     Text(label)
-                        .font(small ? .s : .m)
+                        .font(small ? .geist(12) : .pixel(14))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .frame(height: small ? 28 : 40)
-                        .foregroundStyle(selection == value ? Theme.bg : Theme.textFaint)
+                        .frame(height: small ? 24 : 32)
+                        .foregroundStyle(selection == value ? Theme.bg : Theme.textDim)
                         .background {
-                            // One pill that slides to the chosen option.
                             if selection == value { Capsule().fill(Theme.text).matchedGeometryEffect(id: "pill", in: pill) }
                         }
                         .contentShape(Capsule())
@@ -169,14 +159,15 @@ struct Seg<T: Hashable>: View {
             }
         }
         .padding(small ? 2 : 4)
-        .background(Capsule().fill(Theme.surface2))
+        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 
-// MARK: - Bar slider
+// MARK: - Slider
 
-/// The pill slider from the training plan: the filled part carries the label,
-/// the value sits on the right. Double-click resets.
+/// Label and value on one line, a hairline under them with a square handle.
+/// The part between the default and the value is drawn white, and the handle
+/// turns blue once it's off the default. Drag anywhere on it; double-click resets.
 struct BarSlider: View {
     let label: String
     @Binding var value: Double
@@ -186,34 +177,43 @@ struct BarSlider: View {
     var step: Double = 1
 
     var body: some View {
-        GeometryReader { g in
-            let f = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
-            let on = abs(value - defaultValue) > step / 2
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.surface2)
-                // The fill follows the pointer over the whole width; it never gets
-                // narrower than a pill so the ends stay round.
-                Capsule()
-                    .fill(on ? Theme.fillOn : Theme.fill)
-                    .frame(width: max(48, g.size.width * f))
-                HStack {
-                    Text(label).padding(.leading, 20)
-                    Spacer()
-                    Text(format(value)).font(.pixel(16)).foregroundStyle(on ? Theme.text : Theme.textFaint).padding(.trailing, 20)
-                }
-                .font(.m)
-                .foregroundStyle(Theme.text)
+        let on = abs(value - defaultValue) > step / 2
+        VStack(spacing: 8) {
+            HStack {
+                Text(label).font(.m).foregroundStyle(Theme.text)
+                Spacer()
+                Text(format(value)).font(.pixel(14)).foregroundStyle(on ? Theme.text : Theme.textDim)
             }
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
-                let x = d.location.x / max(1, g.size.width)
-                let raw = range.lowerBound + min(1, max(0, x)) * (range.upperBound - range.lowerBound)
-                value = (raw / step).rounded() * step
-            })
-            .onTapGesture(count: 2) { value = defaultValue }
+            GeometryReader { g in
+                let w = g.size.width
+                let x = w * unit(value), x0 = w * unit(defaultValue)
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    Rectangle().fill(Theme.text).frame(width: abs(x - x0), height: 1).offset(x: min(x, x0))
+                    if defaultValue > range.lowerBound {
+                        Rectangle().fill(Theme.textDim).frame(width: 1, height: 8).offset(x: x0)
+                    }
+                    Rectangle().fill(on ? Theme.accent : Theme.text)
+                        .frame(width: 8, height: 8)
+                        .offset(x: min(max(0, x - 4), w - 8))
+                }
+                .frame(height: 8)
+            }
+            .frame(height: 8)
         }
-        .frame(height: 48)
+        .contentShape(Rectangle())
+        .overlay {
+            GeometryReader { g in
+                Color.clear.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                        let f = d.location.x / max(1, g.size.width)
+                        let raw = range.lowerBound + min(1, max(0, f)) * (range.upperBound - range.lowerBound)
+                        value = (raw / step).rounded() * step
+                    })
+                    .onTapGesture(count: 2) { value = defaultValue }
+            }
+        }
+        .padding(.vertical, 4)
         .accessibilityElement()
         .accessibilityLabel(label)
         .accessibilityValue(format(value))
@@ -221,20 +221,25 @@ struct BarSlider: View {
             value = min(range.upperBound, max(range.lowerBound, value + (dir == .increment ? step : -step) * 5))
         }
     }
+
+    private func unit(_ v: Double) -> CGFloat {
+        CGFloat((v - range.lowerBound) / (range.upperBound - range.lowerBound))
+    }
 }
 
 // MARK: - Switch
 
+/// An outlined pill with a knob: white on the right when on, grey on the left when off.
 struct PillSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 16) {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? Theme.accent : .white.opacity(0.12))
-                    Circle().fill(configuration.isOn ? .white : Theme.textFaint).padding(3)
+                    Capsule().strokeBorder(Theme.line, lineWidth: 1)
+                    Circle().fill(configuration.isOn ? Theme.text : Theme.textDim).padding(4)
                 }
-                .frame(width: 44, height: 26)
+                .frame(width: 40, height: 24)
                 .animation(.easeOut(duration: 0.15), value: configuration.isOn)
             }
             .contentShape(Rectangle())
@@ -258,23 +263,22 @@ struct SettingRow: View {
     }
 }
 
-// MARK: - Phase dots
+// MARK: - Phase squares
 
-/// Four dots per frame: preview, queued, scanned, exported.
-/// Filled = done, light = busy now, rings = skipped.
+/// Four squares per frame: preview, queued, scanned, exported.
+/// White = done, blue = busy now, outlined = skipped.
 struct PhaseDots: View {
     var filled: Int
     var busy: Int?
     var skipped = false
-    var size: CGFloat = 8
+    var size: CGFloat = 6
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<4, id: \.self) { i in
-                Circle()
+                Rectangle()
                     .fill(fill(i))
-                    .overlay { if skipped { Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1.5) } }
-                    .background { if busy == i { Circle().fill(Theme.accent.opacity(0.18)).padding(-3) } }
+                    .overlay { if skipped { Rectangle().strokeBorder(Theme.textDim, lineWidth: 1) } }
                     .frame(width: size, height: size)
             }
         }
@@ -285,31 +289,30 @@ struct PhaseDots: View {
 
     private func fill(_ i: Int) -> Color {
         if skipped { return .clear }
-        if busy == i { return Theme.accent.opacity(0.45) }
-        return i < filled ? Theme.accent : .white.opacity(0.14)
+        if busy == i { return Theme.accent }
+        return i < filled ? Theme.text : Theme.faint
     }
 }
 
-/// The orange status pill in the toolbar.
+/// What the scanner is doing, in the toolbar: text, a thin bar, and a button.
 struct ProgressPill<Trailing: View>: View {
     let text: String
     let progress: Double
     @ViewBuilder var trailing: Trailing
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
+            StatusSquare()
             Text(text).font(.m).monospacedDigit()
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.12))
-                Capsule().fill(Theme.accent).frame(width: 120 * min(1, max(0, progress)))
+                Rectangle().fill(Theme.line)
+                Rectangle().fill(Theme.text).frame(width: 120 * min(1, max(0, progress)))
                     .animation(.linear(duration: 0.3), value: progress)
             }
-            .frame(width: 120, height: 4)
+            .frame(width: 120, height: 1)
             trailing
         }
-        .foregroundStyle(Theme.accentText)
-        .padding(.leading, 16).padding(.trailing, 8)
+        .foregroundStyle(Theme.text)
         .frame(height: 40)
-        .background(Capsule().fill(Theme.accent.opacity(0.16)))
     }
 }
 
@@ -328,10 +331,9 @@ struct FolderBox: View {
             }
             .font(.m)
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 20)
-            .frame(height: 48)
-            .background(Capsule().fill(Theme.surface2))
-            .contentShape(Capsule())
+            .frame(height: 40)
+            .overlay(alignment: .bottom) { Hairline() }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Choose a folder")
@@ -350,11 +352,10 @@ struct CommitField: View {
     var body: some View {
         TextField("", text: $draft)
             .textFieldStyle(.plain)
-            .font(.m)
+            .font(.pixel(16))
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 20)
-            .frame(height: 48)
-            .background(Capsule().fill(Theme.surface2))
+            .frame(height: 40)
+            .overlay(alignment: .bottom) { Hairline() }
             .focused($focused)
             .onAppear { draft = value }
             .onChange(of: value) { if !focused { draft = value } }
@@ -378,10 +379,9 @@ struct FieldBox: View {
     var body: some View {
         TextField("", text: $text)
             .textFieldStyle(.plain)
-            .font(.m)
+            .font(.pixel(16))
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 20)
-            .frame(height: 48)
-            .background(Capsule().fill(Theme.surface2))
+            .frame(height: 40)
+            .overlay(alignment: .bottom) { Hairline() }
     }
 }
