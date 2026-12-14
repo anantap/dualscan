@@ -12,8 +12,7 @@ struct StageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.surround))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Theme.bg)
     }
 }
 
@@ -21,15 +20,14 @@ struct StageView: View {
 
 struct ConnectSteps: View {
     @Environment(AppModel.self) private var model
-    @Namespace private var highlight
-
     enum StepState { case done, now, todo }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             VStack(spacing: 24) {
                 Spacer()
-                VStack(spacing: 8) {
+                VStack(spacing: 0) {
+                    Hairline()
                     step(1, "Plug in the scanner and turn it on", detail: plugDetail, state: plugState)
                     step(2, "Warming up the lamp", detail: "Keep the film holder out for now", state: warmState,
                          trailing: warmTrailing(ctx.date))
@@ -40,7 +38,7 @@ struct ConnectSteps: View {
                 .animation(Motion.slide, value: model.connection)
                 if case .failed(let msg) = model.connection {
                     VStack(spacing: 12) {
-                        Text(msg).foregroundStyle(Theme.accentText).multilineTextAlignment(.center)
+                        Text(msg).foregroundStyle(Theme.text).multilineTextAlignment(.center)
                         Button("Try again") { model.retryConnection() }.chip()
                     }
                 }
@@ -91,16 +89,15 @@ struct ConnectSteps: View {
     }
 
     private func step(_ n: Int, _ title: String, detail: String, state: StepState, trailing: String? = nil) -> some View {
-        HStack(spacing: 20) {
-            ZStack {
-                Circle().fill(state == .done ? Theme.ok.opacity(0.18) : state == .now ? Theme.accent : .white.opacity(0.08))
-                if state == .done {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ok)
-                } else {
-                    Text("\(n)").font(.pixel(14)).foregroundStyle(state == .now ? .white : Theme.textDim)
+        HStack(spacing: 24) {
+            Group {
+                switch state {
+                case .done: Image(systemName: "checkmark").font(.system(size: 13, weight: .regular)).foregroundStyle(Theme.textDim)
+                case .now: StatusSquare()
+                case .todo: Text("\(n)").font(.pixel(16)).foregroundStyle(Theme.textDim)
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 24, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                 Dim(text: detail)
@@ -108,19 +105,9 @@ struct ConnectSteps: View {
             Spacer()
             if let trailing { Text(trailing).font(.pixel(24)) }
         }
-        .padding(.horizontal, 24).padding(.vertical, 20)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white.opacity(0.04))
-                // One highlight that slides to the step that's happening now.
-                if state == .now {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Theme.accent.opacity(0.12))
-                        .strokeBorder(Theme.accent.opacity(0.5), lineWidth: 1.5)
-                        .matchedGeometryEffect(id: "now", in: highlight)
-                }
-            }
-        }
+        .padding(.vertical, 24)
+        .overlay(alignment: .bottom) { Hairline() }
+        .animation(Motion.fade, value: state)
         .opacity(state == .todo ? 0.55 : 1)
     }
 }
@@ -129,9 +116,9 @@ struct InsertHolder: View {
     var body: some View {
         VStack(spacing: 32) {
             Spacer()
-            Image(systemName: "film").font(.system(size: 64, weight: .ultraLight)).foregroundStyle(Theme.accentText)
+            Image(systemName: "film").font(.system(size: 64, weight: .ultraLight)).foregroundStyle(Theme.textDim)
             VStack(spacing: 8) {
-                Text("Insert the film strip holder").font(.l)
+                Text("Insert the film strip holder").font(.pixel(24))
                 Text("Open the front door only to the 35 mm position. Fully open is for APS, and then the scanner ignores the holder.")
                     .foregroundStyle(Theme.textDim).multilineTextAlignment(.center).frame(maxWidth: 420)
                 Text("Then choose the frames to preview: all six are selected.").foregroundStyle(Theme.textDim)
@@ -151,17 +138,13 @@ struct FrameStage: View {
         let f = model.selected
         VStack(spacing: 0) {
             Toolbar()
-                .padding([.horizontal, .top], 16)
+                .padding(.horizontal, 24)
+                .frame(height: 72)
+                .overlay(alignment: .bottom) { Hairline() }
             ZStack {
                 FrameImage(frame: f)
                     .padding(EdgeInsets(top: 16, leading: 24, bottom: 72, trailing: 24))
                 VStack {
-                    if f.isScanned, !model.showBefore {
-                        Text("Live · no rescan needed").font(.s)
-                            .padding(.horizontal, 12).padding(.vertical, 4)
-                            .background(Capsule().fill(Theme.accent)).foregroundStyle(.white)
-                            .padding(.top, 8)
-                    }
                     Spacer()
                     HintPill(frame: f)
                         .padding(.bottom, 24)
@@ -191,9 +174,11 @@ struct Toolbar: View {
                         .chip(height: 28, small: true).disabled(model.pauseRequested)
                 }
             } else {
-                Label(model.stripNumber > 1 ? "Film strip \(model.stripNumber) · frames \(model.frames[0].name)–\(model.frames[5].name)" : "Film strip · 6 frames", systemImage: "film").labelStyle(.titleAndIcon)
-                    .font(.m).padding(.horizontal, 16).frame(height: 40)
-                    .background(Capsule().fill(Theme.surface2))
+                HStack(spacing: 8) {
+                    CardKey(text: model.stripNumber > 1 ? "Film strip \(model.stripNumber)" : "Film strip")
+                    Text(model.stripNumber > 1 ? "Frames \(model.frames[0].name)–\(model.frames[5].name)" : "6 frames").font(.pixel(16))
+                }
+                .padding(.trailing, 8)
                 Button { model.eject() } label: { Image(systemName: "eject") }
                     .chip().help("Eject the film holder (E)")
                     .accessibilityLabel("Eject film holder")
@@ -228,8 +213,6 @@ struct FrameImage: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: size.width, height: size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .shadow(color: .black.opacity(0.45), radius: 30, y: 20)
                     .onTapGesture { p in
                         if model.picking != nil {
                             model.pick(atUnit: CGPoint(x: p.x / size.width, y: p.y / size.height))
@@ -273,15 +256,25 @@ struct HintPill: View {
 
     var body: some View {
         HStack(spacing: 16) {
+            if frame.isScanned, !model.showBefore {
+                // The base edit works on the scan in memory: changes show at once.
+                HStack(spacing: 8) {
+                    StatusSquare()
+                    Text("Live").foregroundStyle(Theme.textDim)
+                }
+                .help("No rescan needed: the edit works on the scan")
+            }
             HStack(spacing: 4) {
                 Text("Frame")
-                Text(frame.name).foregroundStyle(Theme.accentText)
-                Text("· \(frame.skipped ? "skipped" : frame.phase.label.lowercased())")
+                Text(frame.name).font(.pixel(14))
+                Text("· \(frame.skipped ? "skipped" : frame.phase.label.lowercased())").foregroundStyle(Theme.textDim)
             }
             if let detail { Text(detail).font(.pixel(14)).foregroundStyle(Theme.textDim) }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Capsule().fill(Color(red: 30 / 255, green: 29 / 255, blue: 27 / 255).opacity(0.9)))
+        .font(.geist(14))
+        .padding(.horizontal, 20).frame(height: 40)
+        .background(Capsule().fill(Theme.bg.opacity(0.85)))
+        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
     }
 
     private var detail: String? {

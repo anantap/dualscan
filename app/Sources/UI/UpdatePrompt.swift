@@ -15,8 +15,8 @@ struct UpdatePrompt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Update").font(.s).foregroundStyle(Theme.accentText)
-                Text("Build \(build) is ready").font(.l)
+                CardKey(text: "Update")
+                Text("Build \(build) is ready").font(.pixel(24))
                 Dim(text: "You have build \(updater.currentBuild).")
             }
 
@@ -30,8 +30,9 @@ struct UpdatePrompt: View {
                         list
                     }
                 }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface2))
+                .padding(.vertical, 16)
+                .overlay(alignment: .top) { Hairline() }
+                .overlay(alignment: .bottom) { Hairline() }
             }
 
             if let problem = updater.installProblem {
@@ -54,7 +55,7 @@ struct UpdatePrompt: View {
         }
         .padding(32)
         .frame(width: 480)
-        .background(Theme.surround)
+        .background(Theme.bg)
         .foregroundStyle(Theme.text)
         .font(.m)
         .preferredColorScheme(.dark)
@@ -66,7 +67,7 @@ extension UpdatePrompt {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(updater.notes, id: \.self) { note in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                    Rectangle().fill(Theme.textDim).frame(width: 4, height: 4)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                     Text(note).font(.s).foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
