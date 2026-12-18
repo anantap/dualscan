@@ -107,7 +107,7 @@ struct PhotoTools: View {
             }
             ToolCell(label: "Pick", value: "Grey", on: model.picking == .neutral, enabled: shown) { pick(.neutral) }
                 .help("Click something that should be grey or white")
-            ToolCell(label: "Copy", value: "To all", enabled: shown) { model.copyEditToAll() }.help("This correction on every frame of the roll")
+            ToolCell(label: "Copy", value: "To all", enabled: shown) { model.copyEditToAll() }.help("This correction on every frame of the strip")
             ToolCell(label: "Edit", value: "Reset", enabled: shown) { model.perform(.reset) }.help("⌫")
             Spacer(minLength: 0)
         }

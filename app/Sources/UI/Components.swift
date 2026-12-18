@@ -305,20 +305,34 @@ struct CommitField: View {
     var size: CGFloat = 16
     var line = true
     @State private var draft = ""
+    /// Only a text field while you type in it. One that's always there takes the keyboard
+    /// when the window opens, and then no key does what it should.
+    @State private var typing = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $draft)
-            .textFieldStyle(.plain)
-            .font(.pixel(size))
-            .foregroundStyle(Theme.text)
-            .frame(height: line ? 40 : 24)
-            .overlay(alignment: .bottom) { if line { Hairline() } }
-            .focused($focused)
-            .onAppear { draft = value }
-            .onChange(of: value) { if !focused { draft = value } }
-            .onSubmit { hand() }
-            .onChange(of: focused) { if !focused { hand() } }
+        Group {
+            if typing {
+                TextField("", text: $draft)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onAppear { draft = value; focused = true }
+                    .onSubmit { typing = false; hand() }
+                    .onExitCommand { typing = false }
+                    .onChange(of: focused) { if !focused, typing { typing = false; hand() } }
+            } else {
+                Button { typing = true } label: {
+                    Text(value).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Click to change")
+            }
+        }
+        .font(.pixel(size))
+        .foregroundStyle(Theme.text)
+        .frame(height: line ? 40 : 24)
+        .overlay(alignment: .bottom) { if line { Hairline() } }
     }
 
     /// Whether the field's text is new; leaving the field after Return hands nothing over twice.
@@ -328,7 +342,7 @@ struct CommitField: View {
         let text = draft
         let shown = value
         guard Self.shouldCommit(text, over: shown) else { return }
-        Task { if !(await commit(text)) { draft = shown } }
+        Task { _ = await commit(text) }
     }
 }
 

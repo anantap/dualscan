@@ -244,7 +244,7 @@ struct ScanButton: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let n = model.queue.count, preview = model.framesToPreview.count
+        let n = model.queue.count, preview = model.selectedToPreview.count
         if model.previewRunning {
             MainButton(words: ["Stop", "\(min(model.previewDone + 1, model.previewTotal)) / \(model.previewTotal)"],
                        progress: model.activeFrame?.progress ?? 0) { model.stopPreview() }
@@ -254,7 +254,7 @@ struct ScanButton: View {
             let done = model.frames.filter { $0.isScanned || ($0.phase == .scanning && $0 !== a) }.count
             MainButton(words: [model.pauseRequested ? "Pausing…" : "Pause", a == nil ? "" : "\(done + 1) / \(done + n + 1)"],
                        progress: a?.progress ?? 1, enabled: !model.pauseRequested) { model.pauseQueue() }
-        } else if preview > 0, n == 0 || model.selectedToPreview.count == model.selection.count {
+        } else if preview > 0, n == 0 || preview == model.selection.count {
             MainButton(words: ["Preview \(preview) frame\(preview == 1 ? "" : "s")"], enabled: model.canPreview) { model.previewSelected() }.help("P")
         } else {
             MainButton(words: [n == 0 ? "Scan" : "Scan \(n) frame\(n == 1 ? "" : "s")"], enabled: n > 0 && model.canPreview) { model.perform(.scan) }.help("⌘Return")

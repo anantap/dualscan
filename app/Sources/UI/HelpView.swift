@@ -97,7 +97,7 @@ struct DialDrawing: View {
                 ctx.draw(Text(s).font(.pixel(14)).foregroundStyle(dim ? Theme.textDim : Theme.text), at: CGPoint(x: x, y: y - 5), anchor: a)
             }
             text("Previous frame", 100, 36)
-            text("Queue", 280, 18); text("2× Scan", 280, 38, dim: true)
+            text("Preview, then queue", 280, 18); text("2× Scan", 280, 38, dim: true)
             text("Next frame", 460, 16); text("Hold: eject", 460, 36, dim: true)
             text("Setting up", 144, 170, .trailing); text("Setting down", 144, 222, .trailing)
             text("Undo", 416, 160, .leading); text("Hold: reset frame", 416, 180, .leading, dim: true)

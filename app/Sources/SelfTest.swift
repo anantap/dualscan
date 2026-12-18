@@ -52,7 +52,21 @@ enum SelfTest {
         await shot("1-holder-in")
         // A strip of four: preview 01–04 only.
         model.select(0); model.select(3, modifiers: .shift)
-        model.perform(.preview)
+        // With a real key press, as in a window that just opened: no text field may have taken the keys.
+        let window = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.resizable) }
+        check("no text field has the keys", !(window?.firstResponder is NSText), "\(String(describing: window?.firstResponder))")
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        await wait({ window?.isKeyWindow == true && NSApp.mainWindow === window }, 3)
+        if let window, window.isKeyWindow, NSApp.mainWindow === window,
+           let p = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: window.windowNumber, context: nil, characters: "p", charactersIgnoringModifiers: "p",
+                                    isARepeat: false, keyCode: 35) {
+            NSApp.postEvent(p, atStart: false)
+            await wait({ model.previewRunning }, 2)
+            check("P previews", model.previewRunning)
+        } else { log("P key not tried: the window isn't in front") }
+        if !model.previewRunning { model.perform(.preview) }
         await wait { model.previewRunning }
         try? await Task.sleep(for: .seconds(1))
         await shot("2-previewing")
@@ -64,7 +78,9 @@ enum SelfTest {
         try? await Task.sleep(for: .milliseconds(300))
         check("preview nothing new", !started && !model.previewRunning)
         model.select(4); model.select(5, modifiers: .shift)
-        model.perform(.preview)
+        model.perform(DialButton.topMiddle.pressed)
+        await wait({ model.previewRunning }, 2)
+        check("dial previews", model.previewRunning)
         await wait { !model.previewRunning && model.previewedCount == 6 }
         check("roll exposure", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240), "\(String(describing: model.rollExposure))")
         check("all at roll exposure", model.frames.allSatisfy(\.atRollExposure), model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
@@ -237,9 +253,11 @@ enum SelfTest {
             model.select(0)
             model.eject()
             await wait { model.stripNumber == 2 }
-            check("stay on the scan after eject", model.selected === first && model.mode == .working, model.selected.name)
-            model.nudge(.yellow, 1)
-            check("correct an earlier strip", first.edit.yellow == 1, "\(first.edit.yellow)")
+            check("only the strip in the scanner", model.selected.number == 7 && model.selectedFrames.map(\.number) == [7]
+                  && model.mode == .working, model.selectedFrames.map(\.name).joined(separator: ","))
+            model.exportWholeRoll = true
+            check("the whole roll still exports", model.exportFrames.count == before, "\(model.exportFrames.count)")
+            model.exportWholeRoll = false
             await shot("6-between-strips")
             model.previewSelected()
             try? await Task.sleep(for: .milliseconds(300))

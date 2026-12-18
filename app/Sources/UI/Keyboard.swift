@@ -81,7 +81,7 @@ enum Keys {
                      ("Y H", "Blacks"), ("U J", "Whites"), ("I K", "Saturation"), ("⇧", "Five steps at once"),
                      ("↑ ↓", "Pick a setting"), ("+ −", "Change it"), ("0", "Back to 0")]),
         ("Frames", [("← →", "Previous, next"), ("⇧← ⇧→", "Select more"), ("1 to 6", "A frame of the strip"), ("Return", "Next frame"),
-                    ("P", "Preview"), ("Space", "In or out of the queue"), ("X", "Skip"), ("⌘Return", "Scan, pause"), ("⇧⌘E", "Eject"),
+                    ("P", "Preview"), ("Space", "Preview, then queue"), ("X", "Skip"), ("⌘Return", "Scan, pause"), ("⇧⌘E", "Eject"),
                     ("⌘E", "Export")]),
         ("Edit", [("V", "Same as previous"), ("⌘C ⌘V", "Copy, paste"), ("⌘Z ⇧⌘Z", "Undo, redo"), ("⌫", "Reset"),
                   ("[ ]", "Turn left, right"), ("B", "Negative"), ("Z ⇧Z", "Zoom in, out"), ("L", "Dial view"), ("Esc", "Stop picking, close")]),
@@ -97,7 +97,15 @@ struct KeyboardCommands: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { e in
+                    if e.type == .leftMouseDown {
+                        // A click next to the name you're typing is done with it.
+                        if let window = e.window, let text = window.firstResponder as? NSTextView, window === NSApp.mainWindow,
+                           !text.convert(text.visibleRect, to: nil).insetBy(dx: -8, dy: -8).contains(e.locationInWindow) {
+                            window.makeFirstResponder(nil)
+                        }
+                        return e
+                    }
                     guard let window = e.window, window === NSApp.mainWindow, window.isKeyWindow, window.attachedSheet == nil,
                           !(window.firstResponder is NSText), let a = Keys.action(e) else { return e }
                     if e.isARepeat, !a.repeats { return nil }

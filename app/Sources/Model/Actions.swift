@@ -55,7 +55,9 @@ extension AppModel {
             guard frames.indices.contains(n - 1) else { return false }
             select(n - 1)
         case .queue:
-            if !selectedToQueue.isEmpty { selectedToQueue.forEach(addToQueue) }
+            // The Dial has one button for it: first press previews, the next puts them in the queue.
+            if canPreview, !selectedToPreview.isEmpty { previewSelected() }
+            else if !selectedToQueue.isEmpty { selectedToQueue.forEach(addToQueue) }
             else if !selectedInQueue.isEmpty { selectedInQueue.forEach(removeFromQueue) }
             else { return false }
         case .skip: return toggleSkip()
@@ -64,7 +66,7 @@ extension AppModel {
             guard !queue.isEmpty, canPreview else { return false }
             startQueue()
         case .preview:
-            guard canPreview, !framesToPreview.isEmpty else { return false }
+            guard canPreview, !selectedToPreview.isEmpty else { return false }
             previewSelected()
         case .eject:
             guard holderIn, canPreview else { return false }
@@ -135,7 +137,7 @@ extension AppModel {
     // MARK: Frames
 
     private func step(_ by: Int, extend: Bool = false) {
-        let list = allFrames
+        let list = frames
         guard let i = list.firstIndex(where: { $0 === selected }), list.indices.contains(i + by) else { return }
         select(list[i + by], modifiers: extend ? .shift : [])
     }

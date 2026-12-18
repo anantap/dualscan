@@ -66,24 +66,27 @@ final class AppModel {
     private func startNextStrip() {
         for f in frames where f.isScanned || f.phase == .scanning {
             if f.rawURL != nil { f.full = nil }   // the raw file has it; keeps memory down over a roll
+            f.display = nil; f.thumb = nil         // and it isn't shown any more
+            f.negativeImage = nil; f.negativeThumb = nil; f.positiveImage = nil; f.positiveThumb = nil
             earlierScans.append(f)
         }
         stripNumber += 1
         frames = Self.strip(stripNumber)
-        // You stay on the scan you were correcting; a frame that wasn't scanned is gone.
-        let left = Set(allFrames.map(\.number))
-        selection.formIntersection(left)
-        if !left.contains(selectedNumber) { selectedNumber = selection.min() ?? frames[0].number }
-        selection.insert(selectedNumber)
+        selection = [frames[0].number]
+        selectedNumber = frames[0].number
+        zoom = PhotoZoom()
+        picking = nil
+        showNegative = false
     }
 
-    /// The whole roll: the scans of earlier strips, then the strip in the holder.
+    /// The whole roll: the scans of earlier strips, then the strip in the holder. The window
+    /// only shows the strip in the holder; the earlier ones count for the conversion and export.
     var allFrames: [Frame] { earlierScans + frames }
     /// The frame on the stage, by its number on the roll.
     private(set) var selectedNumber = 1
     /// Every selected frame's number, the one on the stage included.
     private(set) var selection: Set<Int> = [1]
-    var selected: Frame { allFrames.first { $0.number == selectedNumber } ?? frames[0] }
+    var selected: Frame { frames.first { $0.number == selectedNumber } ?? frames[0] }
     /// On: a click on the strip adds or removes a frame, like ⌘-click.
     var selectMode = false
 
@@ -209,9 +212,9 @@ final class AppModel {
         for f in editTargets { apply(e, to: f) }
     }
 
-    /// Gives every other frame of the roll the selected frame's base edit.
+    /// Gives every other frame of the strip the selected frame's base edit.
     func copyEditToAll() {
-        for f in allFrames where f !== selected && f.editSource != nil { apply(selected.edit, to: f) }
+        for f in frames where f !== selected && f.editSource != nil { apply(selected.edit, to: f) }
     }
 
     // MARK: - Connecting
@@ -282,8 +285,6 @@ final class AppModel {
         }
         holderIn = true
         // Nothing is scanned yet: every frame is selected, so a full strip is one press of Preview.
-        // Still correcting an earlier strip: you stay there, and Preview means the new strip.
-        guard !earlierScans.contains(where: { $0 === selected }) else { return }
         selection = Set(frames.map(\.number))
         selectedNumber = frames[0].number
     }
@@ -317,14 +318,9 @@ final class AppModel {
     var canPreview: Bool { holderIn && !ejecting && !previewRunning && !queueRunning }
     private(set) var ejecting = false
 
-    /// What Preview does: the selected frames without one, or a strip that just went in.
-    var framesToPreview: [Frame] {
-        if !selectedToPreview.isEmpty { return selectedToPreview }
-        return earlierScans.contains { $0 === selected } && frames.allSatisfy { $0.phase == .empty } ? frames : []
-    }
-
+    /// Previews the selected frames that have no preview yet.
     func previewSelected() {
-        let list = framesToPreview
+        let list = selectedToPreview
         guard canPreview, !list.isEmpty else { return }
         Task { await previewFrames(list) }
     }
@@ -736,7 +732,7 @@ final class AppModel {
     /// renders at stage size; the rest only redraw their thumbnail.
     func rerenderAll() {
         let an = rollAnalysis()
-        for f in allFrames where f.display != nil { render(f, analysis: an) }
+        for f in frames where f.display != nil { render(f, analysis: an) }
     }
 
     private var rendering: Set<Int> = []
@@ -804,7 +800,7 @@ final class AppModel {
             }
         } else if modifiers.contains(.shift) {
             let r = min(f.number, selectedNumber)...max(f.number, selectedNumber)
-            selection.formUnion(allFrames.map(\.number).filter(r.contains))
+            selection.formUnion(frames.map(\.number).filter(r.contains))
             selectedNumber = f.number
         } else {
             selection = [f.number]
@@ -815,8 +811,8 @@ final class AppModel {
         if selected.positiveStale { render(selected) }
     }
 
-    /// All frames in the current selection, in roll order.
-    var selectedFrames: [Frame] { allFrames.filter { selection.contains($0.number) } }
+    /// All frames in the current selection, in strip order.
+    var selectedFrames: [Frame] { frames.filter { selection.contains($0.number) } }
     /// Selected frames that can go into the queue.
     var selectedToQueue: [Frame] { selectedFrames.filter { $0.phase == .previewed && !$0.skipped } }
     var selectedInQueue: [Frame] { selectedFrames.filter { $0.phase == .queued } }

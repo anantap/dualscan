@@ -56,7 +56,7 @@ struct MainView: View {
 enum Mode { case connecting, insertHolder, working }
 
 extension AppModel {
-    /// Once there are pictures you keep working on them, also while the next strip isn't in yet.
+    /// Between two strips the window stays, so the roll can be exported.
     var mode: Mode {
         if hasPreviews || !earlierScans.isEmpty { return .working }
         if connection != .ready { return .connecting }
@@ -241,12 +241,7 @@ struct StripView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(model.allFrames) { f in
-                            if model.stripNumber > 1, f.number % 6 == 1 || f === model.allFrames.first {
-                                CardKey(text: "Strip \((f.number - 1) / 6 + 1)").padding(.horizontal, 4)
-                            }
-                            FrameThumb(frame: f).id(f.number)
-                        }
+                        ForEach(model.frames) { f in FrameThumb(frame: f).id(f.number) }
                     }
                     .padding(2)
                 }
