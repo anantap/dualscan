@@ -3,7 +3,7 @@ import Foundation
 enum FilmType: String, CaseIterable, Codable, Sendable {
     case color, bw, slide
     var label: String {
-        switch self { case .color: return "Color"; case .bw: return "B&W"; case .slide: return "Slide" }
+        switch self { case .color: return "Colour"; case .bw: return "B&W"; case .slide: return "Slide" }
     }
 }
 

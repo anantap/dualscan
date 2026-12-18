@@ -13,6 +13,9 @@ enum Theme {
     /// Something empty: a frame not previewed yet, a dot not reached.
     static let faint = Color.white.opacity(0.14)
 
+    /// Words you can choose but haven't, and a setting at 0.
+    static let off = Color(hex: 0x6E6E6E)
+
     static func registerFonts() {
         guard let dir = Bundle.main.url(forResource: "Fonts", withExtension: nil),
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)

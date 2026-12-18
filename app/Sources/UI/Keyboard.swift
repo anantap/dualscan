@@ -1,77 +1,95 @@
 import AppKit
 import SwiftUI
 
-/// Single keys for the main window. They are not menu shortcuts, because a
-/// menu shortcut without ⌘ would also fire while typing a roll name.
-enum KeyCommand: Equatable {
-    case previous(extend: Bool), next(extend: Bool)
-    case toggleQueue, startQueue, preview, rotate, beforeAfter, eject, cancel
+/// The keys, the same as Dual Scan server's. They go by their place on a US keyboard, so other
+/// languages don't matter. They're not menu shortcuts, because a menu shortcut without ⌘ would
+/// also fire while typing a roll name.
+enum Keys {
+    /// Top row up, the row below down; ⇧ is five steps at once.
+    private static let pairs: [(up: UInt16, down: UInt16, key: Correction.Key)] = [
+        (12, 0, .cyan), (13, 1, .magenta), (14, 2, .yellow), (15, 3, .density),         // Q/A W/S E/D R/F
+        (17, 5, .contrast), (16, 4, .black), (32, 38, .white), (34, 40, .saturation),   // T/G Y/H U/J I/K
+    ]
+    private static let digits: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6]
+
+    static func action(_ e: NSEvent) -> Action? {
+        action(code: e.keyCode, flags: e.modifierFlags, characters: e.characters)
+    }
 
     /// What a key press means, or nil to let it through.
-    static func from(_ e: NSEvent) -> KeyCommand? {
-        let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
-        let shift = mods == [.shift]
-        guard mods.isEmpty || shift else { return nil }
-        switch e.keyCode {
-        case 123: return .previous(extend: shift)       // ←
-        case 124: return .next(extend: shift)           // →
-        case 36, 76: return mods.isEmpty ? .startQueue : nil   // Return, Enter
-        case 53: return .cancel                         // Esc
-        default: break
-        }
-        guard mods.isEmpty else { return nil }
-        switch e.charactersIgnoringModifiers?.lowercased() {
-        case "q": return .toggleQueue
-        case "p": return .preview
-        case "r": return .rotate
-        case "b": return .beforeAfter
-        case "e": return .eject
-        default: return nil
+    static func action(code: UInt16, flags: NSEvent.ModifierFlags, characters: String? = nil) -> Action? {
+        let mods = flags.intersection([.command, .option, .control, .shift])
+        if characters == "?", mods.isSubset(of: .shift) { return .help }
+        switch mods {
+        case []:
+            for p in pairs {
+                if code == p.up { return .nudge(p.key, 1) }
+                if code == p.down { return .nudge(p.key, -1) }
+            }
+            if let n = digits[code] { return .frame(n) }
+            switch code {
+            case 124: return .next
+            case 123: return .previous
+            case 126: return .setting(-1)
+            case 125: return .setting(1)
+            case 36, 76: return .next           // Return: accept, on to the next
+            case 49: return .queue              // Space
+            case 7: return .skip                // X
+            case 9: return .takePrevious        // V
+            case 35: return .preview            // P
+            case 11: return .negative           // B
+            case 33: return .rotateLeft         // [
+            case 30: return .rotateRight        // ]
+            case 51: return .reset              // ⌫
+            case 53: return .close              // Esc
+            case 24, 69: return .turn(1)        // = and keypad +
+            case 27, 78: return .turn(-1)       // − and keypad −
+            case 29: return .press              // 0
+            case 6: return .zoom(1)             // Z
+            case 37: return .dialView           // L
+            default: return nil
+            }
+        case .shift:
+            for p in pairs {
+                if code == p.up { return .nudge(p.key, 5) }
+                if code == p.down { return .nudge(p.key, -5) }
+            }
+            switch code {
+            case 124: return .extendNext
+            case 123: return .extendPrevious
+            case 24: return .turn(1)
+            case 6: return .zoom(-1)
+            default: return nil
+            }
+        case .command:
+            switch code {
+            case 36, 76: return .scan
+            case 8: return .copy
+            case 9: return .paste
+            case 6: return .undo
+            default: return nil
+            }
+        case [.command, .shift]:
+            return code == 6 ? .redo : nil
+        default:
+            return nil
         }
     }
+
+    static let list: [(String, [(String, String)])] = [
+        ("Correct", [("Q A", "Cyan"), ("W S", "Magenta"), ("E D", "Yellow"), ("R F", "Density"), ("T G", "Contrast"),
+                     ("Y H", "Blacks"), ("U J", "Whites"), ("I K", "Saturation"), ("⇧", "Five steps at once"),
+                     ("↑ ↓", "Pick a setting"), ("+ −", "Change it"), ("0", "Back to 0")]),
+        ("Frames", [("← →", "Previous, next"), ("⇧← ⇧→", "Select more"), ("1 to 6", "A frame of the strip"), ("Return", "Next frame"),
+                    ("P", "Preview"), ("Space", "In or out of the queue"), ("X", "Skip"), ("⌘Return", "Scan, pause"), ("⇧⌘E", "Eject"),
+                    ("⌘E", "Export")]),
+        ("Edit", [("V", "Same as previous"), ("⌘C ⌘V", "Copy, paste"), ("⌘Z ⇧⌘Z", "Undo, redo"), ("⌫", "Reset"),
+                  ("[ ]", "Turn left, right"), ("B", "Negative"), ("Z ⇧Z", "Zoom in, out"), ("L", "Dial view"), ("Esc", "Stop picking, close")]),
+    ]
 }
 
-extension AppModel {
-    /// Does what a key asks; returns false when it does not apply right now,
-    /// so the key goes on to the rest of the window.
-    @discardableResult
-    func perform(_ k: KeyCommand) -> Bool {
-        guard mode == .working else { return false }
-        switch k {
-        case .previous(let extend), .next(let extend):
-            let step = { if case .next = k { return 1 } else { return -1 } }()
-            let i = selectedIndex + step
-            guard frames.indices.contains(i) else { return true }
-            select(i, modifiers: extend ? .shift : [])
-        case .toggleQueue:
-            if !selectedToQueue.isEmpty { selectedToQueue.forEach(addToQueue) }
-            else if !selectedInQueue.isEmpty { selectedInQueue.forEach(removeFromQueue) }
-        case .startQueue:
-            guard !queue.isEmpty, !queueRunning, !previewRunning else { return false }
-            startQueue()
-        case .preview:
-            guard canPreview, !selectedToPreview.isEmpty else { return false }
-            previewSelected()
-        case .rotate:
-            guard selected.display != nil else { return false }
-            rotateSelected()
-        case .beforeAfter:
-            if selected.isScanned { showBefore.toggle() }
-            else if selected.preview != nil { showPositivePreview.toggle() }
-            else { return false }
-        case .eject:
-            guard !queueRunning, !previewRunning else { return false }
-            eject()
-        case .cancel:
-            guard picking != nil else { return false }
-            picking = nil
-        }
-        return true
-    }
-}
-
-/// Listens for the single keys while the main window is in front, nothing is
-/// being typed and no sheet or popover is open.
+/// Listens for the keys while the main window is in front, nothing is being typed and no
+/// alert or popover is open.
 struct KeyboardCommands: ViewModifier {
     @Environment(AppModel.self) private var model
     @State private var monitor: Any?
@@ -80,11 +98,10 @@ struct KeyboardCommands: ViewModifier {
         content
             .onAppear {
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                    // Only the main window itself: not a popover, sheet or alert.
                     guard let window = e.window, window === NSApp.mainWindow, window.isKeyWindow, window.attachedSheet == nil,
-                          !(window.firstResponder is NSText), !model.showExport,
-                          let k = KeyCommand.from(e) else { return e }
-                    return model.perform(k) ? nil : e
+                          !(window.firstResponder is NSText), let a = Keys.action(e) else { return e }
+                    if e.isARepeat, !a.repeats { return nil }
+                    return model.perform(a) ? nil : e
                 }
             }
             .onDisappear {
