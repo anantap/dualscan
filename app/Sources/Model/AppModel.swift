@@ -47,7 +47,8 @@ final class AppModel {
     var rollExposure: RGBExposure?
     var film: FilmType = .color { didSet { (scanner as? SimulatedScanner)?.film = film; rerenderAll() } }
     var extraWarmupMinutes: Int {
-        didSet { UserDefaults.standard.set(extraWarmupMinutes, forKey: "extraWarmup") }
+        // The simulator skips it; that's not your choice for the real scanner.
+        didSet { if !useSimulator { UserDefaults.standard.set(extraWarmupMinutes, forKey: "extraWarmup") } }
     }
     /// The strip in the holder.
     private(set) var frames: [Frame] = AppModel.strip(1)
@@ -65,16 +66,44 @@ final class AppModel {
     private func startNextStrip() {
         for f in frames where f.isScanned || f.phase == .scanning {
             if f.rawURL != nil { f.full = nil }   // the raw file has it; keeps memory down over a roll
+            f.display = nil; f.thumb = nil         // and it isn't shown any more
+            f.negativeImage = nil; f.negativeThumb = nil; f.positiveImage = nil; f.positiveThumb = nil
             earlierScans.append(f)
         }
         stripNumber += 1
         frames = Self.strip(stripNumber)
-        selection = [0]
-        selectedIndex = 0
+        selection = [frames[0].number]
+        selectedNumber = frames[0].number
+        zoom = PhotoZoom()
+        picking = nil
+        showNegative = false
     }
-    var selectedIndex = 0
-    var selection: Set<Int> = [0]
-    var selected: Frame { frames[selectedIndex] }
+
+    /// The whole roll: the scans of earlier strips, then the strip in the holder. The window
+    /// only shows the strip in the holder; the earlier ones count for the conversion and export.
+    var allFrames: [Frame] { earlierScans + frames }
+    /// The frame on the stage, by its number on the roll.
+    private(set) var selectedNumber = 1
+    /// Every selected frame's number, the one on the stage included.
+    private(set) var selection: Set<Int> = [1]
+    var selected: Frame { frames.first { $0.number == selectedNumber } ?? frames[0] }
+    /// On: a click on the strip adds or removes a frame, like ⌘-click.
+    var selectMode = false
+
+    // The window
+    enum Tab: Hashable { case edit, scan, export }
+    var tab: Tab = .edit
+    /// The setting the keys and the Dial change.
+    var setting: Correction.Key = .cyan
+    /// The settings without rulers, for correcting with the Dial.
+    var dialView = false
+    var zoom = PhotoZoom()
+    var showHelp = false
+    var confirmNewRoll = false
+    /// A line over the photo that goes away by itself.
+    var notice: String?
+    @ObservationIgnored var noticeCount = 0
+    let dial = UlanziDial()
 
     // Scanning
     var rollSettings = ScanSettings()
@@ -97,11 +126,14 @@ final class AppModel {
     var savedStocks: [String: [Double]] = (UserDefaults.standard.dictionary(forKey: "filmStocks") as? [String: [Double]]) ?? [:] {
         didSet { UserDefaults.standard.set(savedStocks, forKey: "filmStocks") }
     }
-    var showPositivePreview = true
-    var showBefore = false
-    var showExport = false
-    /// Whether the export sheet exports the whole roll or the selection.
+    /// The stage shows what the scanner saw instead of the photo.
+    var showNegative = false
+    /// What the Export tab writes, and whether for the whole roll or the selection.
+    var exportOptions = ExportOptions.last
     var exportWholeRoll = false
+    var lastOpenApp = UserDefaults.standard.string(forKey: "openApp") {
+        didSet { UserDefaults.standard.set(lastOpenApp, forKey: "openApp") }
+    }
     /// Frames done and total while an export runs.
     var exportProgress: (done: Int, total: Int)?
     var message: String?
@@ -144,13 +176,20 @@ final class AppModel {
 
     func setEdit(_ e: EditSettings, syncSelection: Bool) {
         let old = selected.edit
-        selected.edit = e
-        render(selected)
+        apply(e, to: selected)
         guard syncSelection else { return }
         for f in editTargets where f !== selected {
-            f.edit = f.edit.applying(changesFrom: old, to: e)
-            render(f)
+            apply(f.edit.applying(changesFrom: old, to: e), to: f)
         }
+    }
+
+    /// Every change of a base edit goes through here, so it can be undone. Changes in the
+    /// same `group` that follow each other quickly (one drag, a turn of the knob) undo at once.
+    func apply(_ e: EditSettings, to f: Frame, group: String? = nil) {
+        guard e != f.edit else { return }
+        f.history.record(f.edit, group: group)
+        f.edit = e
+        render(f)
     }
 
     /// Selected frames that have an image to edit.
@@ -170,12 +209,12 @@ final class AppModel {
     /// Pastes the copied base edit on every selected frame.
     func pasteEdit() {
         guard let e = copiedEdit else { return }
-        for f in editTargets { f.edit = e; render(f) }
+        for f in editTargets { apply(e, to: f) }
     }
 
-    /// Gives every other scanned frame the selected frame's base edit.
+    /// Gives every other frame of the strip the selected frame's base edit.
     func copyEditToAll() {
-        for f in frames where f !== selected && f.editSource != nil { f.edit = selected.edit; render(f) }
+        for f in frames where f !== selected && f.editSource != nil { apply(selected.edit, to: f) }
     }
 
     // MARK: - Connecting
@@ -246,8 +285,8 @@ final class AppModel {
         }
         holderIn = true
         // Nothing is scanned yet: every frame is selected, so a full strip is one press of Preview.
-        selection = Set(frames.indices)
-        selectedIndex = 0
+        selection = Set(frames.map(\.number))
+        selectedNumber = frames[0].number
     }
 
     func eject() {
@@ -277,7 +316,7 @@ final class AppModel {
 
     /// The holder is in and the scanner is free.
     var canPreview: Bool { holderIn && !ejecting && !previewRunning && !queueRunning }
-    @ObservationIgnored private var ejecting = false
+    private(set) var ejecting = false
 
     /// Previews the selected frames that have no preview yet.
     func previewSelected() {
@@ -543,6 +582,42 @@ final class AppModel {
         return true
     }
 
+    // MARK: - New roll
+
+    /// Nothing is being scanned, saved or exported, so the roll can go.
+    var canStartNewRoll: Bool {
+        !previewRunning && !queueRunning && !ejecting && exportProgress == nil && !frames.contains { $0.phase == .scanning }
+    }
+
+    /// Starts an empty roll. The raw scans and exports of this one stay in its folder.
+    func newRoll() {
+        guard canStartNewRoll else { return }
+        var name = Self.nextRollName(rollName)
+        while FileManager.default.fileExists(atPath: libraryRoot.appendingPathComponent("\(day) \(name)").path) { name = Self.nextRollName(name) }
+        rollName = name
+        earlierScans = []
+        stripNumber = 1
+        frames = Self.strip(1)
+        selection = holderIn ? Set(1...6) : [1]
+        selectedNumber = 1
+        rollExposure = nil
+        rollSettings.autoExposure = true
+        settingsScope = .roll
+        showNegative = false
+        picking = nil
+        zoom = PhotoZoom()
+        tab = .edit
+        // A saved film stock stays chosen: the next roll is often the same film.
+        if case .stock = baseSource {} else { baseSource = .measured; filmBase = nil }
+    }
+
+    /// "Roll 01" → "Roll 02"; a name without a number gets one.
+    static func nextRollName(_ name: String) -> String {
+        let digits = String(name.reversed().prefix { $0.isASCII && $0.isNumber }.reversed())
+        guard let n = Int(digits), n < Int.max else { return name + " 2" }
+        return name.dropLast(digits.count) + String(format: "%0\(digits.count)d", n + 1)
+    }
+
     // MARK: - Conversion
 
     /// Histogram, negative images and first positive for a fresh scan or preview.
@@ -558,7 +633,7 @@ final class AppModel {
     /// (unexposed film) count too, and are the best sample there is.
     private func estimateFilmBase() {
         guard baseSource == .measured else { return }
-        let bases = frames.compactMap(\.baseEstimate)
+        let bases = allFrames.compactMap(\.baseEstimate)
         guard !bases.isEmpty else { return }
         filmBase = (0..<3).map { c in bases.map { $0[c] }.min()! }
     }
@@ -621,7 +696,7 @@ final class AppModel {
     func rollAnalysis() -> Converter.Analysis {
         let hist: Converter.Histogram?
         do {
-            let scanned = frames.filter { $0.isScanned }.compactMap(\.histogram)
+            let scanned = allFrames.filter { $0.isScanned }.compactMap(\.histogram)
             let pool = scanned.isEmpty ? frames.filter { !$0.skipped }.compactMap(\.histogram) : scanned
             hist = pool.isEmpty ? nil : Converter.Histogram.merged(pool)
         }
@@ -693,10 +768,12 @@ final class AppModel {
         }
     }
 
-    func rotateSelected() {
-        let f = selected
-        f.rotation = (f.rotation + 270) % 360
-        Task { await updateSources(f) }
+    func rotateSelected(by degrees: Int = 270) {
+        for f in editTargets {
+            f.rotation = (f.rotation + degrees) % 360
+            Task { await updateSources(f) }
+        }
+        zoom = PhotoZoom()
     }
 
     func setSettingsScope(_ s: Scope) {
@@ -707,38 +784,41 @@ final class AppModel {
         }
     }
 
+    /// Selects a frame of the strip in the holder, 0...5.
+    func select(_ i: Int, modifiers: EventModifiers = []) { select(frames[i], modifiers: modifiers) }
+
     /// Click selects one frame; ⌘-click adds or removes; ⇧-click selects a range.
-    func select(_ i: Int, modifiers: EventModifiers = []) {
+    func select(_ f: Frame, modifiers: EventModifiers = []) {
+        let was = selectedNumber
         if modifiers.contains(.command) {
-            if selection.contains(i), selection.count > 1 {
-                selection.remove(i)
-                if selectedIndex == i { selectedIndex = selection.sorted().first! }
+            if selection.contains(f.number), selection.count > 1 {
+                selection.remove(f.number)
+                if selectedNumber == f.number { selectedNumber = selection.min()! }
             } else {
-                selection.insert(i)
-                selectedIndex = i
+                selection.insert(f.number)
+                selectedNumber = f.number
             }
         } else if modifiers.contains(.shift) {
-            let r = min(i, selectedIndex)...max(i, selectedIndex)
-            selection.formUnion(r)
-            selectedIndex = i
+            let r = min(f.number, selectedNumber)...max(f.number, selectedNumber)
+            selection.formUnion(frames.map(\.number).filter(r.contains))
+            selectedNumber = f.number
         } else {
-            selection = [i]
-            selectedIndex = i
+            selection = [f.number]
+            selectedNumber = f.number
         }
         settingsScope = selected.ownSettings == nil ? .roll : .frame
+        if selectedNumber != was { showNegative = false; zoom = PhotoZoom() }
         if selected.positiveStale { render(selected) }
     }
 
     /// All frames in the current selection, in strip order.
-    var selectedFrames: [Frame] { selection.sorted().map { frames[$0] } }
+    var selectedFrames: [Frame] { frames.filter { selection.contains($0.number) } }
     /// Selected frames that can go into the queue.
     var selectedToQueue: [Frame] { selectedFrames.filter { $0.phase == .previewed && !$0.skipped } }
     var selectedInQueue: [Frame] { selectedFrames.filter { $0.phase == .queued } }
 
-    /// Scanned frames in the current selection, in strip order.
-    var selectedScans: [Frame] {
-        selection.sorted().map { frames[$0] }.filter(\.isScanned)
-    }
+    /// Scanned frames in the current selection, in roll order.
+    var selectedScans: [Frame] { selectedFrames.filter(\.isScanned) }
 
     // MARK: - Export
 

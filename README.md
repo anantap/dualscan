@@ -31,6 +31,19 @@ downloads it in the background and puts it in place when you restart or quit.
 It won't restart while the scanner or an export is busy. A local build is
 build 1 and never looks for updates.
 
+## Keyboard and Dial
+
+The window, the corrections and the keys are the same as Dual Scan server's, so a step of cyan
+means the same on both (`Correction` in `app/Sources/Model/Corrections.swift`, `SETTINGS` in the
+server's `app.js`; `cmyStep` and `CMY_STEP`). `?` in the app shows the keys. `Action` in
+`app/Sources/Model/Actions.swift` is everything a key or the Dial can do.
+
+A Ulanzi Dial D100H, paired with the Mac in Bluetooth settings, works by itself; Dial view comes
+and goes with it. Out of the box it's a keyboard that changes the volume. While Dual Scan is in
+front, the app gives it other keys with macOS's per-device key mapping (what `hidutil` does), so
+it needs no permission and the volume stays put; in other apps it has its own keys. If the app
+ever crashes, the Dial keeps the app's keys until it reconnects or Dual Scan starts again.
+
 ## Trying it without the scanner
 
 The app has a simulated Dual IV that produces fake orange negatives:

@@ -12,18 +12,6 @@ enum Motion {
 
 // MARK: - Sections
 
-/// One section of the side panel: no card, a hairline under it.
-struct PanelSection<Content: View>: View {
-    var spacing: CGFloat = 16
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: spacing) { content }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) { Hairline() }
-    }
-}
-
 struct Hairline: View {
     var vertical = false
     var body: some View {
@@ -48,46 +36,6 @@ struct StatusSquare: View {
     var on = true
     var size: CGFloat = 8
     var body: some View { Rectangle().fill(on ? Theme.accent : Theme.textDim).frame(width: size, height: size) }
-}
-
-/// The head of the side panel: title, what's happening, and one big number.
-struct HeadCard: View {
-    let title: String
-    let subtitle: String
-    let status: [String]
-    var busy = false
-    let count: String
-    let countSup: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.pixel(24)).foregroundStyle(Theme.text)
-                Text(subtitle).font(.m).foregroundStyle(Theme.textDim)
-            }
-            HStack(alignment: .bottom, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(status.enumerated()), id: \.offset) { i, line in
-                        HStack(spacing: 8) {
-                            if i == 0 { StatusSquare(on: busy) } else { Color.clear.frame(width: 8, height: 8) }
-                            Text(line)
-                        }
-                    }
-                }
-                .font(.s).foregroundStyle(Theme.textDim)
-                Spacer(minLength: 0)
-                HStack(alignment: .top, spacing: 4) {
-                    Text(count).font(.pixel(48)).monospacedDigit().foregroundStyle(Theme.text)
-                    CardKey(text: countSup)
-                }
-                .lineLimit(1)
-                .fixedSize()
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .overlay(alignment: .bottom) { Hairline() }
-    }
 }
 
 // MARK: - Buttons
@@ -128,38 +76,6 @@ struct ChipStyle: ButtonStyle {
 extension View {
     func chip(_ kind: ChipStyle.Kind = .normal, wide: Bool = false, height: CGFloat = 40, small: Bool = false) -> some View {
         buttonStyle(ChipStyle(kind: kind, height: height, wide: wide, small: small))
-    }
-}
-
-// MARK: - Segmented
-
-/// An outlined pill; the chosen option sits on a white knob that slides to it.
-struct Seg<T: Hashable>: View {
-    let options: [(T, String)]
-    @Binding var selection: T
-    var small = false
-    @Namespace private var pill
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.0) { value, label in
-                Button { withAnimation(Motion.slide) { selection = value } } label: {
-                    Text(label)
-                        .font(small ? .geist(12) : .pixel(14))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: small ? 24 : 32)
-                        .foregroundStyle(selection == value ? Theme.bg : Theme.textDim)
-                        .background {
-                            if selection == value { Capsule().fill(Theme.text).matchedGeometryEffect(id: "pill", in: pill) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(small ? 2 : 4)
-        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 
@@ -227,116 +143,156 @@ struct BarSlider: View {
     }
 }
 
-// MARK: - Switch
+// MARK: - Cells and options
 
-/// An outlined pill with a knob: white on the right when on, grey on the left when off.
-struct PillSwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 16) {
-                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
-                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().strokeBorder(Theme.line, lineWidth: 1)
-                    Circle().fill(configuration.isOn ? Theme.text : Theme.textDim).padding(4)
+/// A small grey label over a value in Geist Pixel: the top bar and the tools under the photo.
+struct Cell<Value: View>: View {
+    let label: String
+    var first = false
+    var pad: CGFloat = 12
+    @ViewBuilder var value: Value
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CardKey(text: label).frame(height: 16)
+            value.font(.pixel(18)).frame(height: 24)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, first ? 0 : pad).padding(.trailing, pad)
+        .frame(maxHeight: .infinity)
+        .overlay(alignment: .leading) { if !first { Hairline(vertical: true) } }
+        .contentShape(Rectangle())
+    }
+}
+
+/// A cell you press. `on` marks the tool that's active with a blue square.
+struct ToolCell: View {
+    let label: String
+    let value: String
+    var on = false
+    var enabled = true
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Cell(label: label) {
+                HStack(spacing: 8) {
+                    if on { StatusSquare() }
+                    Text(value)
                 }
-                .frame(width: 40, height: 24)
-                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+                .foregroundStyle(enabled ? Theme.text : Theme.off)
             }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel("\(label) \(value)")
     }
 }
 
-struct SettingRow: View {
-    let title: String
-    var detail: String?
-    @Binding var isOn: Bool
+/// Choices next to each other, only words: the chosen one white, the rest grey.
+struct Options<T: Hashable>: View {
+    let options: [(T, String)]
+    let isOn: (T) -> Bool
+    let choose: (T) -> Void
+    var spacing: CGFloat = 16
+
+    init(_ options: [(T, String)], selection: Binding<T>, spacing: CGFloat = 16) {
+        self.options = options
+        self.spacing = spacing
+        isOn = { $0 == selection.wrappedValue }
+        choose = { selection.wrappedValue = $0 }
+    }
+
+    init(_ options: [(T, String)], isOn: @escaping (T) -> Bool, choose: @escaping (T) -> Void) {
+        self.options = options
+        self.isOn = isOn
+        self.choose = choose
+    }
+
     var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.m).foregroundStyle(Theme.text)
-                if let detail { Dim(text: detail) }
+        HStack(spacing: spacing) {
+            ForEach(options, id: \.0) { value, label in
+                Button { choose(value) } label: {
+                    Text(label).font(.pixel(18)).lineLimit(1).fixedSize()
+                        .foregroundStyle(isOn(value) ? Theme.text : Theme.off)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn(value) ? .isSelected : [])
             }
         }
-        .toggleStyle(PillSwitch())
     }
 }
 
-// MARK: - Phase squares
-
-/// Four squares per frame: preview, queued, scanned, exported.
-/// White = done, blue = busy now, outlined = skipped.
-struct PhaseDots: View {
-    var filled: Int
-    var busy: Int?
-    var skipped = false
-    var size: CGFloat = 6
-
+/// One thing to set in the right column: its name, a hairline, and the choices.
+struct PaneRow<Content: View>: View {
+    let label: String
+    var height: CGFloat = 48
+    @ViewBuilder var content: Content
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<4, id: \.self) { i in
-                Rectangle()
-                    .fill(fill(i))
-                    .overlay { if skipped { Rectangle().strokeBorder(Theme.textDim, lineWidth: 1) } }
-                    .frame(width: size, height: size)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            CardKey(text: label).frame(height: 16).padding(.top, 16).padding(.bottom, 8)
+            Hairline()
+            content.frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         }
-        .animation(Motion.fade, value: filled)
-        .animation(Motion.fade, value: busy)
-        .animation(Motion.fade, value: skipped)
-    }
-
-    private func fill(_ i: Int) -> Color {
-        if skipped { return .clear }
-        if busy == i { return Theme.accent }
-        return i < filled ? Theme.text : Theme.faint
     }
 }
 
-/// What the scanner is doing, in the toolbar: text, a thin bar, and a button.
-struct ProgressPill<Trailing: View>: View {
-    let text: String
-    let progress: Double
-    @ViewBuilder var trailing: Trailing
+/// The big button at the bottom right. With `progress` it fills from the left, and the words
+/// turn black where it's filled.
+struct MainButton: View {
+    let words: [String]
+    var progress: Double?
+    var enabled = true
+    let action: () -> Void
+
     var body: some View {
-        HStack(spacing: 16) {
-            StatusSquare()
-            Text(text).font(.m).monospacedDigit()
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Theme.line)
-                Rectangle().fill(Theme.text).frame(width: 120 * min(1, max(0, progress)))
+        Button(action: action) {
+            ZStack {
+                if let progress {
+                    Capsule().fill(Theme.bg)
+                    label.foregroundStyle(Theme.text)
+                    ZStack {
+                        Capsule().fill(Theme.text)
+                        label.foregroundStyle(Theme.bg)
+                    }
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in Rectangle().frame(width: g.size.width * min(1, max(0, progress))) }
+                    }
                     .animation(.linear(duration: 0.3), value: progress)
+                    Capsule().strokeBorder(Theme.line, lineWidth: 1)
+                } else {
+                    Capsule().fill(Theme.text)
+                    label.foregroundStyle(Theme.bg)
+                }
             }
-            .frame(width: 120, height: 1)
-            trailing
+            .frame(height: 72)
+            .contentShape(Capsule())
         }
-        .foregroundStyle(Theme.text)
-        .frame(height: 40)
+        .buttonStyle(FlashStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(words.joined(separator: " "))
+    }
+
+    private var label: some View {
+        HStack {
+            ForEach(Array(words.enumerated()), id: \.offset) { i, w in
+                if i > 0 { Spacer() }
+                Text(w).monospacedDigit()
+            }
+        }
+        .font(.pixel(20))
+        .lineLimit(1)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// Looks like a text field and shows a folder; clicking it runs `open`
-/// (in the export sheet: choose another folder).
-struct FolderBox: View {
-    let url: URL
-    let open: () -> Void
-    var body: some View {
-        Button(action: open) {
-            HStack {
-                Text(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                    .lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 8)
-                Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Theme.textDim)
-            }
-            .font(.m)
-            .foregroundStyle(Theme.text)
-            .frame(height: 40)
-            .overlay(alignment: .bottom) { Hairline() }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Choose a folder")
+/// Like Ukur's Measure: the main button flashes blue when pressed.
+struct FlashStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.overlay { if configuration.isPressed { Capsule().fill(Theme.accent).opacity(0.6) } }
     }
 }
 
@@ -346,21 +302,37 @@ struct CommitField: View {
     let value: String
     /// False when the text can't be used; the field then shows `value` again.
     let commit: (String) async -> Bool
+    var size: CGFloat = 16
+    var line = true
     @State private var draft = ""
+    /// Only a text field while you type in it. One that's always there takes the keyboard
+    /// when the window opens, and then no key does what it should.
+    @State private var typing = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $draft)
-            .textFieldStyle(.plain)
-            .font(.pixel(16))
-            .foregroundStyle(Theme.text)
-            .frame(height: 40)
-            .overlay(alignment: .bottom) { Hairline() }
-            .focused($focused)
-            .onAppear { draft = value }
-            .onChange(of: value) { if !focused { draft = value } }
-            .onSubmit { hand() }
-            .onChange(of: focused) { if !focused { hand() } }
+        Group {
+            if typing {
+                TextField("", text: $draft)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onAppear { draft = value; focused = true }
+                    .onSubmit { typing = false; hand() }
+                    .onExitCommand { typing = false }
+                    .onChange(of: focused) { if !focused, typing { typing = false; hand() } }
+            } else {
+                Button { typing = true } label: {
+                    Text(value).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Click to change")
+            }
+        }
+        .font(.pixel(size))
+        .foregroundStyle(Theme.text)
+        .frame(height: line ? 40 : 24)
+        .overlay(alignment: .bottom) { if line { Hairline() } }
     }
 
     /// Whether the field's text is new; leaving the field after Return hands nothing over twice.
@@ -370,18 +342,7 @@ struct CommitField: View {
         let text = draft
         let shown = value
         guard Self.shouldCommit(text, over: shown) else { return }
-        Task { if !(await commit(text)) { draft = shown } }
+        Task { _ = await commit(text) }
     }
 }
 
-struct FieldBox: View {
-    @Binding var text: String
-    var body: some View {
-        TextField("", text: $text)
-            .textFieldStyle(.plain)
-            .font(.pixel(16))
-            .foregroundStyle(Theme.text)
-            .frame(height: 40)
-            .overlay(alignment: .bottom) { Hairline() }
-    }
-}

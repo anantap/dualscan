@@ -130,13 +130,18 @@ enum Converter {
     static let nMin: Float = -1, nMax: Float = 2, curveN = 32768
     static let cScale = Float(curveN - 1) / (nMax - nMin)
 
+    /// One step of cyan, magenta, yellow or density: the same number as CMY_STEP in
+    /// Dual Scan server's converter.js and imaging.py.
+    static let cmyStep = 0.015
+
     static func params(_ an: Analysis, _ s: EditSettings, film: FilmType) -> Params {
         let positive = film == .slide
         let t = 0.0015
+        func cmy(_ v: Double) -> Double { -(v + s.density) * cmyStep }
         let off = [
-            s.exposure * 0.003 + s.wb[0] + s.temp * t,
-            s.exposure * 0.003 + s.wb[1] - s.tint * t,
-            s.exposure * 0.003 + s.wb[2] - s.temp * t,
+            s.exposure * 0.003 + s.wb[0] + s.temp * t + cmy(s.cyan),
+            s.exposure * 0.003 + s.wb[1] - s.tint * t + cmy(s.magenta),
+            s.exposure * 0.003 + s.wb[2] - s.temp * t + cmy(s.yellow),
         ].map(Float.init)
         let scale = (0..<3).map { c in Float((positive ? -1 : 1) / (an.hi[c] - an.lo[c])) }
         let lo = (positive ? an.hi : an.lo).map(Float.init)

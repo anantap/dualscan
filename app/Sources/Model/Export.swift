@@ -35,6 +35,8 @@ struct OpenTarget: Identifiable, Hashable {
     var id: String { bundleID }
 
     static let known: [OpenTarget] = [
+        OpenTarget(name: "Lightroom Classic", bundleID: "com.adobe.LightroomClassicCC7"),
+        OpenTarget(name: "Lightroom", bundleID: "com.adobe.lightroomCC"),
         OpenTarget(name: "Photoshop", bundleID: "com.adobe.Photoshop"),
         OpenTarget(name: "Compositor", bundleID: "com.wonderassembly.compositor"),
         OpenTarget(name: "Negatief Converter", bundleID: "nl.ananta.negatiefconverter", wantsRaw: true),
@@ -46,27 +48,41 @@ struct OpenTarget: Identifiable, Hashable {
 }
 
 extension AppModel {
-    /// "Export scan" / "Export 2 scans", or the progress while exporting.
-    var exportLabel: String {
-        if let p = exportProgress { return "Exporting \(p.done + 1) of \(p.total)…" }
-        return Self.exportLabel(selectedScans.count)
-    }
-
-    static func exportLabel(_ n: Int) -> String { n <= 1 ? "Export scan" : "Export \(n) scans" }
-
     /// All scanned frames of the roll, earlier strips included, in roll order.
     var rollScans: [Frame] { earlierScans + frames.filter(\.isScanned) }
 
-    /// Opens the export sheet for the selection, or for the whole roll.
-    func showExportSheet(wholeRoll: Bool) {
-        exportWholeRoll = wholeRoll
-        showExport = true
+    /// What the Export tab writes.
+    var exportFrames: [Frame] { exportWholeRoll ? rollScans : selectedScans }
+
+    func exportNow() {
+        let frames = exportFrames, o = exportOptions
+        guard !frames.isEmpty, !o.formats.isEmpty, exportProgress == nil else { return }
+        if SelfTest.outputDir == nil { ExportOptions.last = o }
+        Task { await export(frames, o) }
     }
 
-    /// "Open in…" / "Open 2 in…"
-    var openLabel: String {
-        let n = selectedScans.count
-        return n <= 1 ? "Open in…" : "Open \(n) in…"
+    /// The app the scans were last opened in; the first one that's installed before that.
+    var openTarget: OpenTarget? {
+        if let lastOpenApp, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: lastOpenApp) {
+            return OpenTarget.known.first { $0.bundleID == lastOpenApp }
+                ?? OpenTarget(name: url.deletingPathExtension().lastPathComponent, bundleID: lastOpenApp)
+        }
+        return OpenTarget.installed.first
+    }
+
+    func openExport(in t: OpenTarget) {
+        lastOpenApp = t.bundleID
+        let frames = exportFrames
+        Task { await open(frames, in: t) }
+    }
+
+    func openExportInOtherApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "Open"
+        guard panel.runModal() == .OK, let app = panel.url, let id = Bundle(url: app)?.bundleIdentifier else { return }
+        openExport(in: OpenTarget.known.first { $0.bundleID == id } ?? OpenTarget(name: app.deletingPathExtension().lastPathComponent, bundleID: id))
     }
 
     /// Expected bytes on disk for these frames. TIFFs are uncompressed, so
@@ -159,17 +175,6 @@ extension AppModel {
     func open(_ frames: [Frame], in target: OpenTarget) async {
         let urls = await export(frames, ExportOptions(formats: [target.wantsRaw ? .raw : .baseTIFF]), reveal: false)
         guard !urls.isEmpty, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.bundleID) else { return }
-        _ = try? await NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
-    }
-
-    func openWithOtherApp(_ frames: [Frame]) async {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.allowedContentTypes = [.application]
-        panel.prompt = "Open"
-        guard panel.runModal() == .OK, let app = panel.url else { return }
-        let urls = await export(frames, ExportOptions(formats: [.baseTIFF]), reveal: false)
-        guard !urls.isEmpty else { return }
         _ = try? await NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 }

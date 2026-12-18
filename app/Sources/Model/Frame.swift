@@ -12,13 +12,19 @@ struct EditSettings: Equatable, Sendable {
     var temp = 0.0          // -100...100
     var tint = 0.0          // -100...100
     var saturation = 100.0  // 0...200
+    /// Noritsu-style corrections in steps of about 1/10 stop, -30...30: C+ is more cyan
+    /// (less red), M+ less green, Y+ less blue, D+ denser.
+    var cyan = 0.0
+    var magenta = 0.0
+    var yellow = 0.0
+    var density = 0.0
     /// From the grey picker: per-channel shift so a picked spot is neutral.
     var wb: [Double] = [0, 0, 0]
 }
 
 extension EditSettings {
     private static let fields: [WritableKeyPath<EditSettings, Double>] =
-        [\.exposure, \.contrast, \.black, \.white, \.temp, \.tint, \.saturation]
+        [\.exposure, \.contrast, \.black, \.white, \.temp, \.tint, \.saturation, \.cyan, \.magenta, \.yellow, \.density]
 
     /// This edit with the settings that differ between `old` and `new` set to
     /// their new value; the rest stays.
@@ -82,6 +88,8 @@ final class Frame: Identifiable {
     /// The base edit is per frame; the conversion is shared by the roll.
     var edit = EditSettings()
     var rotation = 0                // degrees clockwise
+    /// Undo and redo of the base edit.
+    @ObservationIgnored var history = EditHistory()
 
     var preview: Image16?           // 800 dpi
     var full: Image16?              // the real scan (dropped for earlier strips; the raw file stays)
@@ -134,7 +142,7 @@ final class Frame: Identifiable {
 
     func reset() {
         phase = .empty; skipped = false; progress = 0
-        ownSettings = nil; edit = EditSettings(); rotation = 0
+        ownSettings = nil; edit = EditSettings(); rotation = 0; history = EditHistory()
         preview = nil; full = nil; fullSize = nil; proxy = nil; histogram = nil; baseEstimate = nil; rawURL = nil; fileName = nil; atRollExposure = false
         display = nil; thumb = nil; positiveStale = true
         negativeImage = nil; negativeThumb = nil; positiveImage = nil; positiveThumb = nil; error = nil

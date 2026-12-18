@@ -19,15 +19,24 @@ enum SelfTest {
         model.folder = dir.appendingPathComponent("Export")
         model.persistNames = false   // the real preferences keep their own counter
         model.namePattern = NamePattern("Test-0001+")!
-        func shot(_ name: String) {
-            let view = MainView().environment(model).frame(width: 1440, height: 900)
-            let r = ImageRenderer(content: view)
-            r.scale = 1
+        func picture(_ name: String, _ view: some View, scale: CGFloat = 1) {
+            let r = ImageRenderer(content: view.environment(model))
+            r.scale = scale
             if let img = r.nsImage, let tiff = img.tiffRepresentation,
                let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
                 try? png.write(to: dir.appendingPathComponent("\(name).png"))
             }
+        }
+        /// The real window, so text fields and scrolling parts are in it too.
+        func shot(_ name: String, width: CGFloat = 1440, height: CGFloat = 900) async {
             log("shot \(name): mode=\(model.mode) connection=\(model.connection)")
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.styleMask.contains(.resizable) }),
+                  let view = window.contentView?.superview else { return log("shot \(name): no window") }
+            window.setContentSize(NSSize(width: width, height: height))
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
         }
         func wait(_ cond: () -> Bool, _ limit: Double = 120) async {
             let end = Date().addingTimeInterval(limit)
@@ -35,18 +44,32 @@ enum SelfTest {
         }
 
         try? await Task.sleep(for: .milliseconds(500))
-        shot("0-connect")
+        await shot("0-connect")
         await wait { model.holderIn }
         try? await Task.sleep(for: .milliseconds(500))
         check("no auto preview", model.previewedCount == 0 && !model.previewRunning && model.selection.count == 6,
               "previewed \(model.previewedCount), running \(model.previewRunning), selected \(model.selection.count)")
-        shot("1-holder-in")
+        await shot("1-holder-in")
         // A strip of four: preview 01–04 only.
         model.select(0); model.select(3, modifiers: .shift)
-        model.perform(.preview)
+        // With a real key press, as in a window that just opened: no text field may have taken the keys.
+        let window = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.resizable) }
+        check("no text field has the keys", !(window?.firstResponder is NSText), "\(String(describing: window?.firstResponder))")
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        await wait({ window?.isKeyWindow == true && NSApp.mainWindow === window }, 3)
+        if let window, window.isKeyWindow, NSApp.mainWindow === window,
+           let p = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: window.windowNumber, context: nil, characters: "p", charactersIgnoringModifiers: "p",
+                                    isARepeat: false, keyCode: 35) {
+            NSApp.postEvent(p, atStart: false)
+            await wait({ model.previewRunning }, 2)
+            check("P previews", model.previewRunning)
+        } else { log("P key not tried: the window isn't in front") }
+        if !model.previewRunning { model.perform(.preview) }
         await wait { model.previewRunning }
         try? await Task.sleep(for: .seconds(1))
-        shot("2-previewing")
+        await shot("2-previewing")
         await wait { !model.previewRunning }
         check("preview 4", model.frames.map { $0.phase == .empty } == [false, false, false, false, true, true],
               model.frames.map { "\($0.name)=\($0.phase)" }.joined(separator: " "))
@@ -55,7 +78,9 @@ enum SelfTest {
         try? await Task.sleep(for: .milliseconds(300))
         check("preview nothing new", !started && !model.previewRunning)
         model.select(4); model.select(5, modifiers: .shift)
-        model.perform(.preview)
+        model.perform(DialButton.topMiddle.pressed)
+        await wait({ model.previewRunning }, 2)
+        check("dial previews", model.previewRunning)
         await wait { !model.previewRunning && model.previewedCount == 6 }
         check("roll exposure", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240), "\(String(describing: model.rollExposure))")
         check("all at roll exposure", model.frames.allSatisfy(\.atRollExposure), model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
@@ -75,47 +100,39 @@ enum SelfTest {
         }
         do {
             model.select(0)
-            let was = model.showPositivePreview
-            let handled = model.perform(.beforeAfter)
-            check("B flips preview", was && handled && !model.showPositivePreview, "was \(was), handled \(handled), now \(model.showPositivePreview)")
-            model.perform(.beforeAfter)
+            let was = model.showNegative
+            let handled = model.perform(.negative)
+            check("B shows the negative", !was && handled && model.showNegative, "was \(was), handled \(handled), now \(model.showNegative)")
+            model.perform(.negative)
             try? await Task.sleep(for: .seconds(1))
-            shot("3-preview-positive")
+            await shot("3-preview-positive")
         }
         model.select(2)
         model.select(4, modifiers: .shift)
         log("shift-select 03…05 → can add: " + model.selectedToQueue.map(\.name).joined(separator: ","))
-        shot("3-shift-selected")
+        await shot("3-shift-selected")
         model.select(2)
-        shot("3-preview-done")
+        await shot("3-preview-done")
         // Keys: → → ⇧→ selects 03…04, Q queues them, Q again takes them out.
         model.select(0)
-        model.perform(.next(extend: false)); model.perform(.next(extend: false)); model.perform(.next(extend: true))
+        model.perform(.next); model.perform(.next); model.perform(.extendNext)
         let sel = model.selectedFrames.map(\.name).joined(separator: ",")
-        model.perform(.toggleQueue)
+        model.perform(.queue)
         let queued = model.queue.map(\.name).joined(separator: ",")
-        model.perform(.toggleQueue)
-        model.perform(.previous(extend: false))
+        model.perform(.queue)
+        model.perform(.previous)
         log("keys: selected \(sel) · Q queued \(queued) · Q again leaves \(model.queue.count) · ← lands on \(model.selected.name)")
-        do {
-            func key(_ c: String, _ code: UInt16, _ m: NSEvent.ModifierFlags = []) -> String {
-                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: m, timestamp: 0, windowNumber: 0, context: nil,
-                                         characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!
-                return KeyCommand.from(e).map { "\($0)" } ?? "passes through"
-            }
-            log("key map: q→\(key("q", 12)) · ⌘q→\(key("q", 12, .command)) · ⇧→→\(key("", 124, .shift)) · return→\(key("\r", 36)) · ⌘return→\(key("\r", 36, .command)) · x→\(key("x", 7))")
-        }
         model.select(0)
-        model.perform(.toggleQueue)
+        model.perform(.queue)
         model.select(1)
-        model.perform(.toggleQueue)
-        shot("3b-queue")
-        model.perform(.startQueue)
+        model.perform(.queue)
+        await shot("3b-queue")
+        model.perform(.scan)
         await wait { model.frames[0].isScanned }
         model.addAllToQueue()
         model.select(0)
         try? await Task.sleep(for: .seconds(1))
-        shot("4-editing-while-scanning")
+        await shot("4-editing-while-scanning")
         await wait { !model.queueRunning && model.queue.isEmpty }
         do {
             let raws = (try? FileManager.default.contentsOfDirectory(atPath: model.rollFolder.appendingPathComponent("Raw").path))?.sorted() ?? []
@@ -152,10 +169,57 @@ enum SelfTest {
         model.select(2)
         model.pasteEdit()
         log("paste on 03: \(f3.edit == f2.edit ? "same as 02" : "DIFFERENT")")
+        do {
+            // Corrections in steps, undo and redo, the Dial and zoom.
+            model.select(0)
+            let start = f1.edit
+            model.nudge(.cyan, 2); model.nudge(.magenta, -1); model.perform(.nudge(.density, 3))
+            check("correct in steps", f1.edit.cyan == 2 && f1.edit.magenta == -1 && f1.edit.density == 3 && model.setting == .density, "\(f1.edit)")
+            try? await Task.sleep(for: .seconds(1))
+            await shot("4c-corrected", width: 1180, height: 820)
+            for _ in 0..<3 { model.perform(.undo) }
+            check("undo", f1.edit == start, "\(f1.edit)")
+            for _ in 0..<3 { model.perform(.redo) }
+            check("redo", f1.edit.cyan == 2 && f1.edit.density == 3 && !model.perform(.redo), "\(f1.edit)")
+            model.startDial()
+            model.dialView = true
+            model.setting = .magenta
+            for a in [Action.turn(1), .turn(1), .turn(1)] { model.dial.onAction?(a) }
+            check("dial turns the setting", f1.edit.magenta == 2, "\(f1.edit.magenta)")
+            model.perform(.undo)
+            check("one turn undoes at once", f1.edit.magenta == -1, "\(f1.edit.magenta)")
+            model.dial.onAction?(.press)
+            check("dial press is 0", f1.edit.magenta == 0, "\(f1.edit.magenta)")
+            model.perform(.undo)
+            model.setting = .density
+            model.perform(.setting(1))
+            check("dial view skips what it hides", model.setting == .contrast, "\(model.setting)")
+            model.setting = .magenta
+            try? await Task.sleep(for: .seconds(1))
+            await shot("4d-dial-view", width: 1180, height: 820)
+            model.dialView = false
+            model.perform(.zoom(3))
+            check("zoom", abs(model.zoom.scale - 1.953) < 0.01, "\(model.zoom.scale)")
+            model.perform(.next)
+            check("next frame shows whole", model.zoom.scale == 1 && model.selected === f2)
+            model.perform(.takePrevious)
+            check("same as the previous frame", f2.edit == f1.edit)
+            model.perform(.undo)
+            model.select(0)
+            model.perform(.reset)
+            check("reset", f1.edit == EditSettings())
+            model.perform(.undo)
+            model.showHelp = true
+            await shot("4e-help-keys", width: 1180, height: 820)
+            model.dialView = true
+            await shot("4f-help-dial", width: 1180, height: 820)
+            model.dialView = false
+            model.showHelp = false
+        }
         model.select(0)
         model.select(1, modifiers: .command)
         try? await Task.sleep(for: .seconds(1))
-        shot("4b-two-selected")
+        await shot("4b-two-selected", width: 1100, height: 720)
         let t0 = Date()
         let urls = await model.export(model.selectedScans, ExportOptions(formats: [.jpeg, .baseTIFF, .raw]), reveal: false)
         log(String(format: "export 2 frames × 3 formats: %.2f s", Date().timeIntervalSince(t0)))
@@ -166,26 +230,35 @@ enum SelfTest {
             let back = try? JSONDecoder().decode(ExportOptions.self, from: JSONEncoder().encode(o))
             log("export settings round trip: \(back == o ? "same" : "DIFFERENT")")
             model.select(0)
-            model.showExportSheet(wholeRoll: true)
-            let sheet = ExportSheet().environment(model)
-            let r = ImageRenderer(content: sheet)
-            if let img = r.nsImage, let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: dir.appendingPathComponent("5b-export-sheet-roll.png"))
-            }
-            model.showExport = false
+            model.tab = .export
+            model.exportWholeRoll = true
+            check("export tab counts the roll", model.exportFrames.count == model.rollScans.count, "\(model.exportFrames.count)")
+            await shot("5b-export-tab")
+            model.exportWholeRoll = false
+            model.tab = .scan
+            await shot("5c-scan-tab")
+            model.tab = .edit
+            picture("5d-film-stocks", FilmStockMenu(close: {}))
+            picture("5e-apps", AppPicker(close: {}))
             let t1 = Date()
             let all = await model.export(model.rollScans, ExportOptions(formats: [.jpeg]), reveal: false)
             log(String(format: "export whole roll (%d scans) as JPEG: %d files in %.2f s", model.rollScans.count, all.count, Date().timeIntervalSince(t1)))
         }
-        shot("5-exported")
+        await shot("5-exported")
         // Strip 2: eject, the next strip goes in, its frames continue at 07 and its raw files sit
         // next to strip 1's instead of over them. The whole roll then has both strips.
         do {
             let before = model.rollScans.count
             let first = model.frames[0], original = first.full
+            model.select(0)
             model.eject()
             await wait { model.stripNumber == 2 }
+            check("only the strip in the scanner", model.selected.number == 7 && model.selectedFrames.map(\.number) == [7]
+                  && model.mode == .working, model.selectedFrames.map(\.name).joined(separator: ","))
+            model.exportWholeRoll = true
+            check("the whole roll still exports", model.exportFrames.count == before, "\(model.exportFrames.count)")
+            model.exportWholeRoll = false
+            await shot("6-between-strips")
             model.previewSelected()
             try? await Task.sleep(for: .milliseconds(300))
             check("no preview without holder", model.holderIn || !model.previewRunning, "holder \(model.holderIn), running \(model.previewRunning)")
@@ -199,14 +272,14 @@ enum SelfTest {
             await wait { !model.previewRunning }
             check("blank first", model.rollExposure == RGBExposure(r: 412, g: 980, b: 1240) && model.frames.allSatisfy(\.atRollExposure),
                   "\(String(describing: model.rollExposure)) " + model.frames.map { "\($0.name)=\($0.atRollExposure)" }.joined(separator: " "))
-            shot("7-strip-2")
+            await shot("7-strip-2")
             let reread = await first.loadFull()
             log("strip 1 frame 01 read back from its raw file: in memory \(first.full == nil ? "dropped" : "kept"), pixels " +
                 (reread.map { r in original.map { r.width == $0.width && r.height == $0.height && r.data == $0.data } ?? false } == true ? "identical" : "DIFFERENT"))
             // Queue the whole strip: when it's done, the strip ejects by itself and strip 3 is next.
             model.autoEject = true
             model.addAllToQueue()
-            model.perform(.startQueue)
+            model.perform(.scan)
             // Rename the roll while strip 2 scans: the folder moves, and the scans still
             // being saved land in the new one.
             await wait { model.frames[0].phase == .scanning }
@@ -228,6 +301,13 @@ enum SelfTest {
             check("names strip 2", raws.count == 10 && raws.sorted().last == "Test-0010_raw.tif", raws.sorted().joined(separator: ","))
             let all = await model.export(model.rollScans, ExportOptions(formats: [.baseTIFF]), reveal: false)
             log("whole roll after strip 2: \(before) + strip 2 → \(model.rollScans.count) scans, exported \(all.count) base TIFFs: " + all.map(\.lastPathComponent).joined(separator: ","))
+        }
+        do {
+            let folder = model.rollFolder
+            await wait { model.canStartNewRoll }
+            model.newRoll()
+            check("new roll", model.rollName == "Renamed 2" && model.allFrames.count == 6 && model.selected.number == 1 && model.rollExposure == nil
+                  && FileManager.default.fileExists(atPath: folder.path), model.rollName)
         }
         // The update popup, as if build +2 were downloaded.
         Updater.shared.showForSelfTest(.ready(Updater.shared.currentBuild + 2), notes: [
@@ -300,7 +380,53 @@ enum SelfTest {
         check("pattern default", NamePattern.defaultPattern(day: "2026-11-29").text == "2026-11-29-0001+")
         check("pattern no folders", NamePattern("Roll/0001+") == nil && NamePattern("a:0001+") == nil && NamePattern(".0001+") == nil)
         check("pattern too long", NamePattern("1234567890+") == nil && NamePattern("9223372036854775807+") == nil)
+        check("roll names count on", AppModel.nextRollName("Roll 01") == "Roll 02" && AppModel.nextRollName("Roll 99") == "Roll 100"
+              && AppModel.nextRollName("Texel") == "Texel 2")
+        runInputChecks()
         check("commit only changes", !CommitField.shouldCommit("a", over: "a") && CommitField.shouldCommit("b", over: "a"))
+    }
+
+    /// The keys, and the Dial's buttons and knob in the order a real one sends them.
+    static func runInputChecks() {
+        func key(_ code: UInt16, _ m: NSEvent.ModifierFlags = []) -> Action? { Keys.action(code: code, flags: m) }
+        check("keys", key(12) == .nudge(.cyan, 1) && key(0, .shift) == .nudge(.cyan, -5) && key(49) == .queue && key(36) == .next
+              && key(36, .command) == .scan && key(6, .command) == .undo && key(6, [.command, .shift]) == .redo && key(124, .shift) == .extendNext
+              && key(12, .command) == nil && Keys.action(code: 44, flags: .shift, characters: "?") == .help)
+
+        typealias D = UlanziDial
+        check("dial keys", D.input(keyCode: 79, flags: .function) == .turn(1) && D.input(keyCode: 9, flags: .control) == .button(.leftUpper)
+              && D.input(keyCode: 6, flags: [.control, .shift]) == .button(.rightUpper) && D.input(keyCode: 6, flags: .control) == .button(.rightLower)
+              && D.input(keyCode: 9, flags: .command) == nil && D.input(keyCode: 9, flags: []) == nil)
+
+        var g = DialGestures(), now = 100.0, done: [Action] = []
+        func after(_ seconds: Double) {
+            let end = now + seconds
+            while let due = g.due, due <= end { now = due + 1e-6; done += g.tick(now) }
+            now = end
+        }
+        func press(_ b: DialButton, _ seconds: Double = 0.12) { done += g.press(b, now); after(seconds); done += g.release(b, now) }
+        func expect(_ name: String, _ actions: [Action]) {
+            after(2)
+            check("dial \(name)", done == actions, "\(done)")
+            done = []
+            g = DialGestures()
+        }
+        for b in DialButton.allCases where b != .topMiddle { press(b); after(0.1) }
+        expect("buttons", [.previous, .next, .setting(-1), .setting(1), .undo, .redo])
+        for b in [DialButton.topRight, .rightUpper, .rightLower] { press(b, 1.5) }
+        expect("hold", [.eject, .reset, .takePrevious])
+        press(.topMiddle); after(1); press(.topMiddle); after(0.06); press(.topMiddle)
+        expect("middle once, then twice", [.queue, .scan])
+        done += g.press(.leftUpper, now); after(0.2); done += g.turn(1, now) + g.turn(-1, now); after(0.2); done += g.release(.leftUpper, now)
+        done += g.turn(1, now) + g.pressKnob(now)
+        expect("hold left and turn", [.zoom(1), .zoom(-1), .turn(1), .press])
+        press(.leftUpper, 1.5)
+        expect("change your mind about zooming", [])
+
+        // The same numbers as the Server: three steps of density and two of cyan.
+        var e = EditSettings(); e.cyan = 2; e.density = 3; e.magenta = -1
+        let p = Converter.params(Converter.Analysis(lo: [0, 0, 0], hi: [1, 1, 1]), e, film: .color)
+        check("corrections like the Server", zip(p.off, [-0.075, -0.03, -0.045] as [Float]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(p.off)")
     }
 
     /// Checks on a second model in its own folder, away from the main run.
